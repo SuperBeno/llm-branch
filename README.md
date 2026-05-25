@@ -47,6 +47,8 @@ cp .env.example .env   # configurez les clés si besoin
 docker compose up --build
 ```
 
+Le frontend attend que le backend réponde sur `/health` (le démarrage peut prendre quelques secondes à cause de LiteLLM).
+
 - Frontend : [http://localhost:5173](http://localhost:5173)
 - Backend : [http://localhost:8000](http://localhost:8000)
 

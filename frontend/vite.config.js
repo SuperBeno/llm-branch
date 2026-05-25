@@ -4,7 +4,10 @@ import tailwindcss from "@tailwindcss/vite";
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), "");
-  const apiTarget = env.VITE_API_PROXY || "http://127.0.0.1:8000";
+  const apiTarget =
+    process.env.VITE_API_PROXY ||
+    env.VITE_API_PROXY ||
+    "http://127.0.0.1:8000";
 
   return {
     plugins: [react(), tailwindcss()],
