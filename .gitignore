@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+backend/chat.db
+backend/data/
+
+# Node
+node_modules/
+frontend/dist/
+
+# Env & secrets
+.env
+.env.local
+
+# Chroma (phase 4)
+chroma_db/
+backend/chroma_db/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+
+# OS
+.DS_Store
+Thumbs.db
+
+# MD
+llm_architecture.md
