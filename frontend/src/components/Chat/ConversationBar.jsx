@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../../api/client";
 import { useChatStore } from "../../store/chatStore";
+import DocumentLoadingModal from "./DocumentLoadingModal";
 
 export default function ConversationBar({
   input,
@@ -13,6 +14,7 @@ export default function ConversationBar({
   const { activeConvId, conversations, updateConversationInList } = useChatStore();
   const [documents, setDocuments] = useState([]);
   const [uploading, setUploading] = useState(false);
+  const [uploadingFilename, setUploadingFilename] = useState(null);
   const fileInputRef = useRef(null);
 
   const activeConv = conversations.find((c) => c.id === activeConvId);
@@ -50,6 +52,7 @@ export default function ConversationBar({
     e.target.value = "";
     if (!file || !activeConvId) return;
     setUploading(true);
+    setUploadingFilename(file.name);
     try {
       await api.uploadDocument(activeConvId, file);
       await loadDocuments();
@@ -57,6 +60,7 @@ export default function ConversationBar({
       window.alert(err.message || "Échec de l'upload");
     } finally {
       setUploading(false);
+      setUploadingFilename(null);
     }
   };
 
@@ -71,6 +75,8 @@ export default function ConversationBar({
   };
 
   return (
+    <>
+    <DocumentLoadingModal open={uploading} filename={uploadingFilename} />
     <form
       onSubmit={onSubmit}
       className="border-t border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)] p-4"
@@ -82,9 +88,14 @@ export default function ConversationBar({
               <li
                 key={doc.id}
                 className="flex items-center gap-1 rounded-md bg-[var(--color-surface-overlay)] px-2 py-1 text-[11px] text-[var(--color-text-muted)]"
-                title={`${doc.chunk_count} extrait(s) indexé(s)`}
+                title={`${doc.chunk_count} extrait(s) — ${
+                  doc.structure_detected ? "sections détectées" : "texte continu"
+                }`}
               >
-                <span className="max-w-[140px] truncate">{doc.filename}</span>
+                <span className="max-w-[140px] truncate">
+                  {doc.structure_detected ? "§ " : ""}
+                  {doc.filename}
+                </span>
                 <button
                   type="button"
                   onClick={() => handleDeleteDoc(doc.id)}
@@ -162,5 +173,6 @@ export default function ConversationBar({
         </div>
       </div>
     </form>
+    </>
   );
 }

@@ -2,11 +2,11 @@ import aiosqlite
 
 from services.app_settings import get_app_settings
 from services.branch import get_active_path_ids
+from services.query_rewrite import rewrite_retrieval_queries
 from services.rag import (
-    build_retrieval_query,
     format_no_match_prompt,
     format_sources_for_prompt,
-    search,
+    search_multi,
 )
 
 
@@ -21,21 +21,28 @@ async def _get_document_filenames(
     return [r["filename"] for r in rows]
 
 
+async def _any_document_structured(
+    db: aiosqlite.Connection, conv_id: str
+) -> bool:
+    cursor = await db.execute(
+        "SELECT structure_detected FROM documents WHERE conv_id = ?",
+        (conv_id,),
+    )
+    rows = await cursor.fetchall()
+    return any(bool(r["structure_detected"]) for r in rows)
+
+
 async def get_branch_history_messages(
     db: aiosqlite.Connection,
     conv_id: str,
     branch_id: str,
     n: int | None = None,
 ) -> list[dict]:
-    """
-    Full linear history for LLM: shared prefix (via parent_id) + messages on this branch.
-    """
     limit = n or get_app_settings().get().max_context_window
     path_ids = await get_active_path_ids(db, conv_id, branch_id)
     if not path_ids:
         return []
 
-    # Keep last N messages of the full thread
     path_ids = path_ids[-limit:]
 
     placeholders = ",".join("?" * len(path_ids))
@@ -61,7 +68,6 @@ async def get_last_n_messages(
     branch_id: str,
     n: int | None = None,
 ) -> list[dict]:
-    """Return the last N messages for a branch thread (includes shared prefix)."""
     return await get_branch_history_messages(db, conv_id, branch_id, n)
 
 
@@ -79,7 +85,6 @@ async def build_context(
     branch_id: str,
     user_message: str,
 ) -> tuple[list[dict], list[dict]]:
-    """Fenêtre glissante + RAG optionnel (si activé sur la conversation)."""
     recent = await get_branch_history_messages(db, conv_id, branch_id)
     messages: list[dict] = list(recent)
     sources: list[dict] = []
@@ -87,15 +92,21 @@ async def build_context(
     if await _is_rag_enabled(db, conv_id):
         filenames = await _get_document_filenames(db, conv_id)
         if filenames:
-            retrieval_query = build_retrieval_query(
-                user_message, recent, filenames
+            any_structured = await _any_document_structured(db, conv_id)
+            queries = await rewrite_retrieval_queries(
+                user_message,
+                recent,
+                filenames,
+                any_structured=any_structured,
             )
-            sources = await search(conv_id, retrieval_query)
+            sources = await search_multi(conv_id, queries)
             if sources:
                 messages.append(
                     {
                         "role": "system",
-                        "content": format_sources_for_prompt(sources, filenames),
+                        "content": format_sources_for_prompt(
+                            sources, filenames, any_structured=any_structured
+                        ),
                     }
                 )
             else:

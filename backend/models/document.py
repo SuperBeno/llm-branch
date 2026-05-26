@@ -9,6 +9,7 @@ class DocumentOut(BaseModel):
     filename: str
     mime_type: str | None
     chunk_count: int
+    structure_detected: bool = False
     created_at: datetime
 
 

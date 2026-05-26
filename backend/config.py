@@ -32,6 +32,12 @@ class Settings(BaseSettings):
     # Garde les chunks proches du meilleur score (ex. 0.12 = +12 % de marge)
     rag_relative_margin: float = 0.12  # marge relative autour du meilleur match
     rag_max_upload_bytes: int = 10 * 1024 * 1024
+    rag_intro_chars: int = 2000
+    rag_min_structure_headings: int = 2
+
+    rag_rewrite_enabled: bool = True
+    rag_rewrite_model: str = "ollama/llama3.2"
+    rag_rewrite_query_count: int = 3
 
     max_context_window: int = 10
     summary_threshold_tokens: int = 4000

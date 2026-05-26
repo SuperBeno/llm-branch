@@ -29,7 +29,7 @@ async def list_documents(conv_id: str, db=Depends(get_db)):
         raise HTTPException(404, "Conversation introuvable")
     cursor = await db.execute(
         """
-        SELECT id, conv_id, filename, mime_type, chunk_count, created_at
+        SELECT id, conv_id, filename, mime_type, chunk_count, structure_detected, created_at
         FROM documents WHERE conv_id = ?
         ORDER BY created_at ASC
         """,
@@ -43,6 +43,7 @@ async def list_documents(conv_id: str, db=Depends(get_db)):
             filename=r["filename"],
             mime_type=r["mime_type"],
             chunk_count=r["chunk_count"],
+            structure_detected=bool(r["structure_detected"]),
             created_at=datetime.fromisoformat(r["created_at"]),
         )
         for r in rows
@@ -79,17 +80,27 @@ async def upload_document(
 
     doc_id = str(uuid4())
     try:
-        chunk_count = await ingest_document(conv_id, doc_id, filename, text)
+        chunk_count, structure_detected = await ingest_document(
+            conv_id, doc_id, filename, text
+        )
     except Exception as e:
         raise HTTPException(502, f"Erreur d'indexation : {e}") from e
 
     now = _now()
     await db.execute(
         """
-        INSERT INTO documents (id, conv_id, filename, mime_type, chunk_count, created_at)
-        VALUES (?, ?, ?, ?, ?, ?)
+        INSERT INTO documents (id, conv_id, filename, mime_type, chunk_count, structure_detected, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
         """,
-        (doc_id, conv_id, filename, file.content_type, chunk_count, now),
+        (
+            doc_id,
+            conv_id,
+            filename,
+            file.content_type,
+            chunk_count,
+            1 if structure_detected else 0,
+            now,
+        ),
     )
     await db.execute(
         "UPDATE conversations SET updated_at = ? WHERE id = ?",
@@ -103,6 +114,7 @@ async def upload_document(
         filename=filename,
         mime_type=file.content_type,
         chunk_count=chunk_count,
+        structure_detected=structure_detected,
         created_at=datetime.fromisoformat(now),
     )
 

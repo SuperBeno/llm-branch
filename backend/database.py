@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS documents (
   filename    TEXT NOT NULL,
   mime_type   TEXT,
   chunk_count INTEGER NOT NULL DEFAULT 0,
+  structure_detected INTEGER NOT NULL DEFAULT 0,
   created_at  TEXT NOT NULL
 );
 
@@ -79,6 +80,10 @@ async def _migrate(db: aiosqlite.Connection) -> None:
         )
     if not await _column_exists(db, "messages", "sources"):
         await db.execute("ALTER TABLE messages ADD COLUMN sources TEXT")
+    if not await _column_exists(db, "documents", "structure_detected"):
+        await db.execute(
+            "ALTER TABLE documents ADD COLUMN structure_detected INTEGER NOT NULL DEFAULT 0"
+        )
 
 
 async def init_db() -> None:

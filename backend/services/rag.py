@@ -1,12 +1,10 @@
 from __future__ import annotations
 
-from uuid import uuid4
-
 import chromadb
 from chromadb.config import Settings as ChromaSettings
 
 from config import settings
-from services.chunking import split_text
+from services.document_index import build_index_chunks
 from services.embeddings import embed_texts
 
 _client: chromadb.HttpClient | None = None
@@ -42,38 +40,36 @@ async def ingest_document(
     doc_id: str,
     filename: str,
     text: str,
-) -> int:
-    raw_chunks = split_text(
-        text,
-        chunk_size=settings.rag_chunk_size,
-        overlap=settings.rag_chunk_overlap,
-    )
-    if not raw_chunks:
+) -> tuple[int, bool]:
+    """Indexe un document. Retourne (nombre de chunks, structure_detected)."""
+    indexed, structure_detected = build_index_chunks(text, filename)
+    if not indexed:
         raise ValueError("Aucun texte extractible dans le document")
 
-    # Préfixe fichier : améliore la recherche (« Clean Code », titre, etc.)
-    chunks = [f"[{filename}]\n{c}" for c in raw_chunks]
-
-    embeddings = await embed_texts(chunks)
+    texts = [c.text for c in indexed]
+    embeddings = await embed_texts(texts)
     collection = _get_or_create_collection(conv_id)
 
-    ids = [f"{doc_id}_{i}" for i in range(len(chunks))]
+    ids = [f"{doc_id}_{c.chunk_index}" for c in indexed]
     metadatas = [
         {
             "doc_id": doc_id,
             "filename": filename,
-            "chunk_index": i,
+            "chunk_index": c.chunk_index,
+            "chunk_role": c.chunk_role,
+            "section_title": c.section_title or "",
+            "structure_detected": 1 if structure_detected else 0,
         }
-        for i in range(len(chunks))
+        for c in indexed
     ]
 
     collection.add(
         ids=ids,
         embeddings=embeddings,
-        documents=chunks,
+        documents=texts,
         metadatas=metadatas,
     )
-    return len(chunks)
+    return len(indexed), structure_detected
 
 
 def build_retrieval_query(
@@ -81,10 +77,6 @@ def build_retrieval_query(
     history: list[dict],
     filenames: list[str],
 ) -> str:
-    """
-    Requête enrichie pour l'embedding : noms de fichiers + derniers messages user
-    (résout « le livre que j'ai partagé », typos partielles, etc.).
-    """
     parts: list[str] = []
     if filenames:
         parts.append("Fichiers uploadés : " + ", ".join(filenames))
@@ -95,13 +87,38 @@ def build_retrieval_query(
     return "\n".join(parts)
 
 
-async def search(
+def _filter_candidates(
+    candidates: list[tuple[float, dict]],
+) -> list[dict]:
+    if not candidates:
+        return []
+
+    max_dist = settings.rag_max_distance
+    best_dist = min(d for d, _ in candidates)
+    if best_dist > max_dist:
+        return []
+
+    relative_cap = best_dist * (1.0 + settings.rag_relative_margin)
+    cutoff = min(max_dist, relative_cap)
+
+    seen: set[str] = set()
+    filtered: list[dict] = []
+    for dist, item in sorted(candidates, key=lambda x: x[0]):
+        if dist > cutoff:
+            continue
+        key = f"{item.get('doc_id')}:{item.get('chunk_index')}"
+        if key in seen:
+            continue
+        seen.add(key)
+        filtered.append(item)
+    return filtered
+
+
+async def _query_raw(
     conv_id: str,
     query: str,
-    top_k: int | None = None,
-) -> list[dict]:
-    """Retourne les chunks les plus pertinents pour une requête."""
-    k = top_k or settings.rag_top_k
+    n_results: int,
+) -> list[tuple[float, dict]]:
     client = get_chroma_client()
     name = _collection_name(conv_id)
     try:
@@ -116,11 +133,10 @@ async def search(
     query_embedding = (await embed_texts([query]))[0]
     results = collection.query(
         query_embeddings=[query_embedding],
-        n_results=min(k, count),
+        n_results=min(n_results, count),
         include=["documents", "metadatas", "distances"],
     )
 
-    max_dist = settings.rag_max_distance
     candidates: list[tuple[float, dict]] = []
     docs = results.get("documents") or [[]]
     metas = results.get("metadatas") or [[]]
@@ -138,33 +154,47 @@ async def search(
                         "filename": meta.get("filename", "document"),
                         "doc_id": meta.get("doc_id"),
                         "chunk_index": meta.get("chunk_index"),
+                        "section_title": meta.get("section_title") or None,
                         "excerpt": text[:500] if text else "",
                     },
                 )
             )
+    return candidates
 
-    if not candidates:
+
+async def search(
+    conv_id: str,
+    query: str,
+    top_k: int | None = None,
+) -> list[dict]:
+    k = top_k or settings.rag_top_k
+    candidates = await _query_raw(conv_id, query, k)
+    return _filter_candidates(candidates)
+
+
+async def search_multi(
+    conv_id: str,
+    queries: list[str],
+    top_k: int | None = None,
+) -> list[dict]:
+    """Fusionne les résultats de plusieurs requêtes (meilleure distance par chunk)."""
+    k = top_k or settings.rag_top_k
+    if not queries:
         return []
 
-    best_dist = min(d for d, _ in candidates)
-    if best_dist > max_dist:
-        return []
+    merged: dict[str, tuple[float, dict]] = {}
+    per_query = max(k, 3)
 
-    # Chunks proches du meilleur match (même passage / chapitre voisin)
-    relative_cap = best_dist * (1.0 + settings.rag_relative_margin)
-    cutoff = min(max_dist, relative_cap)
+    for query in queries:
+        if not query.strip():
+            continue
+        for dist, item in await _query_raw(conv_id, query, per_query):
+            key = f"{item.get('doc_id')}:{item.get('chunk_index')}"
+            if key not in merged or dist < merged[key][0]:
+                merged[key] = (dist, item)
 
-    seen: set[str] = set()
-    filtered: list[dict] = []
-    for dist, item in sorted(candidates, key=lambda x: x[0]):
-        if dist > cutoff:
-            continue
-        key = f"{item.get('doc_id')}:{item.get('chunk_index')}"
-        if key in seen:
-            continue
-        seen.add(key)
-        filtered.append(item)
-    return filtered
+    candidates = list(merged.values())
+    return _filter_candidates(candidates)[:k]
 
 
 def delete_document_chunks(conv_id: str, doc_id: str) -> None:
@@ -186,22 +216,34 @@ def delete_conversation_collection(conv_id: str) -> None:
         pass
 
 
-def format_sources_for_prompt(sources: list[dict], filenames: list[str]) -> str:
+def format_sources_for_prompt(
+    sources: list[dict],
+    filenames: list[str],
+    *,
+    any_structured: bool = False,
+) -> str:
     if not sources:
         return ""
     doc_list = ", ".join(filenames) if filenames else "fichiers uploadés"
+    struct_note = (
+        "Le document contient des sections/chapitres : privilégie les extraits dont le titre correspond à la question."
+        if any_structured
+        else "Le document n'a pas de chapitres clairs : les extraits peuvent provenir de n'importe quelle partie du fichier."
+    )
     lines = [
         f"L'utilisateur a uploadé : {doc_list}.",
+        struct_note,
         "Tu DOIS répondre UNIQUEMENT à partir des extraits ci-dessous.",
-        "INTERDIT d'utiliser tes connaissances générales (internet, livres connus, Wikipedia, etc.) "
-        "même si tu « connais » le sujet — seuls les extraits comptent.",
+        "INTERDIT d'utiliser tes connaissances générales (internet, livres connus, etc.).",
         "Si la réponse n'est pas dans les extraits, dis : "
         "\"Je ne trouve pas cette information dans votre document.\"",
         "",
         "Extraits :",
     ]
     for i, s in enumerate(sources, 1):
-        lines.append(f"[{i}] {s['filename']} — {s['excerpt']}")
+        title = s.get("section_title")
+        label = f"{s['filename']}" + (f" — {title}" if title else "")
+        lines.append(f"[{i}] {label} — {s['excerpt']}")
     return "\n".join(lines)
 
 
