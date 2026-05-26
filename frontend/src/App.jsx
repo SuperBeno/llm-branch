@@ -35,7 +35,7 @@ export default function App() {
           <div>
             <h1 className="text-sm font-semibold tracking-tight">LLM Branch</h1>
             <p className="text-[10px] text-[var(--color-text-muted)]">
-              Phase 1 — Chat & streaming
+              Phase 2 — Branches
             </p>
           </div>
         </header>

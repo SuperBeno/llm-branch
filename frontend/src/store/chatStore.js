@@ -3,12 +3,23 @@ import { create } from "zustand";
 export const useChatStore = create((set, get) => ({
   conversations: [],
   activeConvId: null,
+  activeBranchId: null,
+  tree: null,
   messages: [],
   isStreaming: false,
   streamingContent: "",
 
   setConversations: (conversations) => set({ conversations }),
-  setActiveConvId: (id) => set({ activeConvId: id, messages: [], streamingContent: "" }),
+  setActiveConvId: (id) =>
+    set({
+      activeConvId: id,
+      activeBranchId: null,
+      tree: null,
+      messages: [],
+      streamingContent: "",
+    }),
+  setActiveBranchId: (activeBranchId) => set({ activeBranchId }),
+  setTree: (tree) => set({ tree, activeBranchId: tree?.active_branch_id ?? null }),
   setMessages: (messages) => set({ messages }),
   addMessage: (msg) => set((s) => ({ messages: [...s.messages, msg] })),
   updateLastAssistant: (content, model) =>

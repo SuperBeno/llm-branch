@@ -1,10 +1,14 @@
 import { useCallback } from "react";
 import { api } from "../api/client";
+import { useBranches } from "./useBranches";
 import { useChatStore } from "../store/chatStore";
+import { getActiveThreadMessages } from "../utils/buildBranchGraph";
 
 export function useChat() {
+  const { loadConversationBranches, refreshTree } = useBranches();
   const {
     activeConvId,
+    activeBranchId,
     isStreaming,
     setConversations,
     setActiveConvId,
@@ -25,10 +29,9 @@ export function useChat() {
   const selectConversation = useCallback(
     async (convId) => {
       setActiveConvId(convId);
-      const msgs = await api.listMessages(convId);
-      setMessages(msgs);
+      await loadConversationBranches(convId);
     },
-    [setActiveConvId, setMessages]
+    [setActiveConvId, loadConversationBranches]
   );
 
   const createConversation = useCallback(
@@ -40,9 +43,10 @@ export function useChat() {
       await loadConversations();
       setActiveConvId(conv.id);
       setMessages([]);
+      await loadConversationBranches(conv.id);
       return conv;
     },
-    [loadConversations, setActiveConvId, setMessages]
+    [loadConversations, setActiveConvId, setMessages, loadConversationBranches]
   );
 
   const sendMessage = useCallback(
@@ -69,13 +73,14 @@ export function useChat() {
 
       try {
         await api.sendMessageStream(activeConvId, content.trim(), {
+          branchId: activeBranchId,
           onToken: (token) => {
             accumulated += token;
             appendStreamToken(token);
           },
           onDone: async (data) => {
-            const msgs = await api.listMessages(activeConvId);
-            setMessages(msgs);
+            const t = await refreshTree();
+            if (t) setMessages(getActiveThreadMessages(t));
             if (data?.title) {
               updateConversationInList({
                 id: activeConvId,
@@ -113,6 +118,8 @@ export function useChat() {
     },
     [
       activeConvId,
+      activeBranchId,
+      refreshTree,
       isStreaming,
       addMessage,
       setStreaming,

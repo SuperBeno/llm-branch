@@ -62,6 +62,7 @@ async def list_ollama_models() -> list[dict]:
 
 
 async def list_available_models() -> list[dict]:
+    """Merge Ollama + API models; set available=True when provider key is configured."""
     cfg = get_app_settings().get()
     models = await list_ollama_models()
     for m in API_MODELS:

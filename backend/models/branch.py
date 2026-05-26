@@ -11,5 +11,9 @@ class BranchOut(BaseModel):
     created_at: datetime
 
 
+class BranchFork(BaseModel):
+    title: str | None = None
+
+
 class BranchRename(BaseModel):
     title: str

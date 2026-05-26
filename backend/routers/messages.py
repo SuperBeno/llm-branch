@@ -7,8 +7,9 @@ from fastapi.responses import StreamingResponse
 
 from database import DB_PATH, get_db
 import aiosqlite
+from models.branch import BranchFork, BranchOut
 from models.message import MessageCreate, MessageOut
-from services.branch import get_branch_id, get_or_create_main_branch
+from services.branch import fork_from_message, get_branch_id, get_or_create_main_branch
 from services.llm_router import stream_completion
 from services.memory import build_context
 
@@ -38,7 +39,10 @@ async def list_messages(
     branch_id: str | None = None,
     db=Depends(get_db),
 ):
-    bid = await get_branch_id(db, conv_id, branch_id)
+    try:
+        bid = await get_branch_id(db, conv_id, branch_id, strict=bool(branch_id))
+    except ValueError as e:
+        raise HTTPException(404, str(e)) from e
     cursor = await db.execute(
         """
         SELECT * FROM messages
@@ -64,6 +68,30 @@ async def list_messages(
     ]
 
 
+@router.post(
+    "/conversations/{conv_id}/messages/{msg_id}/fork",
+    response_model=BranchOut,
+    status_code=201,
+)
+async def fork_message(
+    conv_id: str,
+    msg_id: str,
+    body: BranchFork | None = None,
+    db=Depends(get_db),
+):
+    cursor = await db.execute(
+        "SELECT id FROM conversations WHERE id = ?", (conv_id,)
+    )
+    if not await cursor.fetchone():
+        raise HTTPException(404, "Conversation introuvable")
+    try:
+        return await fork_from_message(
+            db, conv_id, msg_id, body.title if body else None
+        )
+    except ValueError as e:
+        raise HTTPException(404, str(e)) from e
+
+
 @router.post("/conversations/{conv_id}/messages")
 async def send_message(
     conv_id: str,
@@ -82,9 +110,14 @@ async def send_message(
     auto_title: str | None = None
     if conv_title == DEFAULT_TITLE:
         auto_title = _title_from_message(body.content)
-    branch_id = await get_branch_id(db, conv_id, body.branch_id)
+    try:
+        branch_id = await get_branch_id(
+            db, conv_id, body.branch_id, strict=bool(body.branch_id)
+        )
+    except ValueError as e:
+        raise HTTPException(404, str(e)) from e
 
-    # Last message in branch for parent_id chain
+    # parent_id chain: last message on branch, or fork point for first message
     pc = await db.execute(
         """
         SELECT id FROM messages
@@ -94,7 +127,15 @@ async def send_message(
         (conv_id, branch_id),
     )
     last = await pc.fetchone()
-    parent_id = last["id"] if last else None
+    if last:
+        parent_id = last["id"]
+    else:
+        bc = await db.execute(
+            "SELECT parent_msg_id FROM branches WHERE id = ? AND conv_id = ?",
+            (branch_id, conv_id),
+        )
+        branch_row = await bc.fetchone()
+        parent_id = branch_row["parent_msg_id"] if branch_row else None
 
     # Contexte avant insert : évite de dupliquer le message user dans l'historique LLM
     context = await build_context(db, conv_id, branch_id, body.content)

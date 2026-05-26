@@ -4,12 +4,20 @@ from uuid import uuid4
 from fastapi import APIRouter, Depends, HTTPException
 
 from database import get_db
+from models.branch import BranchOut
 from models.conversation import (
     ConversationCreate,
     ConversationDetail,
     ConversationModelPatch,
     ConversationOut,
     ConversationUpdate,
+)
+from models.tree import ConversationTreeOut
+from models.branch import BranchRename
+from services.branch import (
+    build_conversation_tree,
+    delete_branch,
+    rename_branch,
 )
 
 router = APIRouter(prefix="/conversations", tags=["conversations"])
@@ -124,6 +132,64 @@ async def update_conversation(
         created_at=datetime.fromisoformat(row["created_at"]),
         updated_at=datetime.fromisoformat(now),
     )
+
+
+@router.get("/{conv_id}/branches", response_model=list[BranchOut])
+async def list_branches(conv_id: str, db=Depends(get_db)):
+    cursor = await db.execute(
+        "SELECT id FROM conversations WHERE id = ?", (conv_id,)
+    )
+    if not await cursor.fetchone():
+        raise HTTPException(404, "Conversation introuvable")
+
+    tree = await build_conversation_tree(db, conv_id)
+    return tree.branches
+
+
+@router.get("/{conv_id}/tree", response_model=ConversationTreeOut)
+async def get_conversation_tree(
+    conv_id: str,
+    active_branch_id: str | None = None,
+    db=Depends(get_db),
+):
+    cursor = await db.execute(
+        "SELECT id FROM conversations WHERE id = ?", (conv_id,)
+    )
+    if not await cursor.fetchone():
+        raise HTTPException(404, "Conversation introuvable")
+
+    return await build_conversation_tree(db, conv_id, active_branch_id)
+
+
+@router.patch("/{conv_id}/branches/{branch_id}", response_model=BranchOut)
+async def patch_branch(
+    conv_id: str,
+    branch_id: str,
+    body: BranchRename,
+    db=Depends(get_db),
+):
+    cursor = await db.execute(
+        "SELECT id FROM conversations WHERE id = ?", (conv_id,)
+    )
+    if not await cursor.fetchone():
+        raise HTTPException(404, "Conversation introuvable")
+    try:
+        return await rename_branch(db, conv_id, branch_id, body.title)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+
+
+@router.delete("/{conv_id}/branches/{branch_id}", status_code=204)
+async def remove_branch(conv_id: str, branch_id: str, db=Depends(get_db)):
+    cursor = await db.execute(
+        "SELECT id FROM conversations WHERE id = ?", (conv_id,)
+    )
+    if not await cursor.fetchone():
+        raise HTTPException(404, "Conversation introuvable")
+    try:
+        await delete_branch(db, conv_id, branch_id)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
 
 
 @router.patch("/{conv_id}/model", response_model=ConversationOut)

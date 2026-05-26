@@ -62,8 +62,14 @@ function ApiKeyField({
   );
 }
 
+const BRANCH_LAYOUT_OPTIONS = [
+  { id: "decision", label: "Arbre décisionnel", hint: "Graphe gauche → droite (défaut)" },
+  { id: "mindmap", label: "Mind map", hint: "Graphe radial autour du hub (Principal)" },
+];
+
 export default function SettingsPage() {
-  const { setSettingsOpen } = useSettingsStore();
+  const { setSettingsOpen, branchTreeLayout, setBranchTreeLayout } =
+    useSettingsStore();
   const {
     form,
     keyStatus,
@@ -154,6 +160,44 @@ export default function SettingsPage() {
             onClear={clearKey}
             placeholder="..."
           />
+        </section>
+
+        <section className="space-y-4">
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
+            Branches (phase 2)
+          </h3>
+          <Field
+            label="Vue graphe par défaut"
+            hint="Valeur initiale à l’ouverture de la modale — modifiable aussi dans la modale ⤢."
+          >
+            <div className="flex flex-col gap-2">
+              {BRANCH_LAYOUT_OPTIONS.map((opt) => (
+                <label
+                  key={opt.id}
+                  className={`flex cursor-pointer items-start gap-3 rounded-lg border px-3 py-2.5 transition ${
+                    branchTreeLayout === opt.id
+                      ? "border-[var(--color-accent)] bg-[var(--color-accent)]/10"
+                      : "border-[var(--color-border)] hover:border-[var(--color-border-subtle)]"
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="branchTreeLayout"
+                    value={opt.id}
+                    checked={branchTreeLayout === opt.id}
+                    onChange={() => setBranchTreeLayout(opt.id)}
+                    className="mt-0.5 accent-[var(--color-accent)]"
+                  />
+                  <span>
+                    <span className="block text-sm font-medium">{opt.label}</span>
+                    <span className="text-xs text-[var(--color-text-muted)]">
+                      {opt.hint}
+                    </span>
+                  </span>
+                </label>
+              ))}
+            </div>
+          </Field>
         </section>
 
         <section className="space-y-4">
