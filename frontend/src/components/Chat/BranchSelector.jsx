@@ -1,10 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useBranches } from "../../hooks/useBranches";
 import { useSettingsStore } from "../../store/settingsStore";
-import {
-  buildBranchTree,
-  getBranchLineage,
-} from "../../utils/buildBranchGraph";
+import { getBranchLineage } from "../../utils/buildBranchGraph";
 import BranchTabMenu from "./BranchTabMenu";
 import BranchTreeFlow from "./BranchTreeFlow";
 import RenameBranchModal from "./RenameBranchModal";

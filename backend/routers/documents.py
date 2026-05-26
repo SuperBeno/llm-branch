@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
@@ -6,27 +6,17 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from config import settings
 from database import get_db
 from models.document import DocumentOut, RagToggle
-from services.rag import delete_conversation_collection, delete_document_chunks, ingest_document
+from services.rag import delete_document_chunks, ingest_document
 from services.text_extract import allowed_filename, extract_text
+from utils.conversation import require_conversation
+from utils.time import utc_now_iso
 
 router = APIRouter(prefix="/conversations", tags=["documents"])
 
 
-def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
-
-
-async def _conv_exists(db, conv_id: str) -> bool:
-    cursor = await db.execute(
-        "SELECT id FROM conversations WHERE id = ?", (conv_id,)
-    )
-    return await cursor.fetchone() is not None
-
-
 @router.get("/{conv_id}/documents", response_model=list[DocumentOut])
 async def list_documents(conv_id: str, db=Depends(get_db)):
-    if not await _conv_exists(db, conv_id):
-        raise HTTPException(404, "Conversation introuvable")
+    await require_conversation(db, conv_id)
     cursor = await db.execute(
         """
         SELECT id, conv_id, filename, mime_type, chunk_count, structure_detected, created_at
@@ -56,8 +46,7 @@ async def upload_document(
     file: UploadFile = File(...),
     db=Depends(get_db),
 ):
-    if not await _conv_exists(db, conv_id):
-        raise HTTPException(404, "Conversation introuvable")
+    await require_conversation(db, conv_id)
 
     filename = file.filename or "document"
     if not allowed_filename(filename):
@@ -86,7 +75,7 @@ async def upload_document(
     except Exception as e:
         raise HTTPException(502, f"Erreur d'indexation : {e}") from e
 
-    now = _now()
+    now = utc_now_iso()
     await db.execute(
         """
         INSERT INTO documents (id, conv_id, filename, mime_type, chunk_count, structure_detected, created_at)
@@ -135,13 +124,8 @@ async def remove_document(conv_id: str, doc_id: str, db=Depends(get_db)):
 
 @router.patch("/{conv_id}/rag")
 async def toggle_rag(conv_id: str, body: RagToggle, db=Depends(get_db)):
-    cursor = await db.execute(
-        "SELECT id FROM conversations WHERE id = ?", (conv_id,)
-    )
-    if not await cursor.fetchone():
-        raise HTTPException(404, "Conversation introuvable")
-
-    now = _now()
+    await require_conversation(db, conv_id)
+    now = utc_now_iso()
     await db.execute(
         "UPDATE conversations SET rag_enabled = ?, updated_at = ? WHERE id = ?",
         (1 if body.enabled else 0, now, conv_id),

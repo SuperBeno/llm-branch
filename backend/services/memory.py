@@ -69,15 +69,6 @@ async def get_branch_history_messages(
     ]
 
 
-async def get_last_n_messages(
-    db: aiosqlite.Connection,
-    conv_id: str,
-    branch_id: str,
-    n: int | None = None,
-) -> list[dict]:
-    return await get_branch_history_messages(db, conv_id, branch_id, n)
-
-
 async def _is_rag_enabled(db: aiosqlite.Connection, conv_id: str) -> bool:
     cursor = await db.execute(
         "SELECT rag_enabled FROM conversations WHERE id = ?", (conv_id,)

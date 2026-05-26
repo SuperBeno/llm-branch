@@ -1,11 +1,11 @@
+import { useRef, useState } from "react";
+import SourcesPopup from "./SourcesPopup";
+
 function formatModel(model) {
   if (!model) return null;
   const parts = model.split("/");
   return parts[parts.length - 1];
 }
-
-import { useRef, useState } from "react";
-import SourcesPopup from "./SourcesPopup";
 
 function isRealMessageId(id) {
   return id && !String(id).startsWith("temp-");

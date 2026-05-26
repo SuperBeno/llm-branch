@@ -69,24 +69,12 @@ export function useChat() {
 
       setStreaming(true);
       clearStream();
-      let accumulated = "";
 
       try {
         await api.sendMessageStream(activeConvId, content.trim(), {
           branchId: activeBranchId,
-          onToken: (token) => {
-            accumulated += token;
-            appendStreamToken(token);
-          },
+          onToken: appendStreamToken,
           onDone: async (data) => {
-            if (data?.sources?.length) {
-              const msgs = [...useChatStore.getState().messages];
-              const last = msgs[msgs.length - 1];
-              if (last?.role === "assistant") {
-                msgs[msgs.length - 1] = { ...last, sources: data.sources };
-                setMessages(msgs);
-              }
-            }
             const t = await refreshTree();
             if (t) {
               const thread = getActiveThreadMessages(t);

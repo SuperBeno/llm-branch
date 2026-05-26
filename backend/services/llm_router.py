@@ -4,13 +4,6 @@ import litellm
 
 from services.app_settings import get_app_settings
 
-PROVIDER_MAP = {
-    "ollama": lambda m: f"ollama/{m}",
-    "openai": lambda m: f"openai/{m}",
-    "mistral": lambda m: f"mistral/{m}",
-    "anthropic": lambda m: f"anthropic/{m}",
-}
-
 # Modèles API connus (affichés même si la clé n'est pas configurée)
 API_MODELS = [
     {"id": "openai/gpt-4o", "provider": "openai", "name": "GPT-4o"},

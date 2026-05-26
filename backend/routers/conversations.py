@@ -1,8 +1,9 @@
-from datetime import datetime, timezone
+from datetime import datetime
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException
 
+from constants import DEFAULT_CONVERSATION_TITLE
 from database import get_db
 from models.branch import BranchOut
 from models.conversation import (
@@ -17,22 +18,21 @@ from models.branch import BranchRename
 from services.branch import (
     build_conversation_tree,
     delete_branch,
+    get_or_create_main_branch,
     rename_branch,
 )
 from services.rag import delete_conversation_collection
+from utils.conversation import require_conversation
+from utils.time import utc_now_iso
 
 router = APIRouter(prefix="/conversations", tags=["conversations"])
-
-
-def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
 
 
 @router.post("", response_model=ConversationOut, status_code=201)
 async def create_conversation(body: ConversationCreate, db=Depends(get_db)):
     conv_id = str(uuid4())
-    now = _now()
-    title = body.title or "Nouvelle conversation"
+    now = utc_now_iso()
+    title = body.title or DEFAULT_CONVERSATION_TITLE
     await db.execute(
         """
         INSERT INTO conversations (id, title, current_model, created_at, updated_at)
@@ -40,14 +40,7 @@ async def create_conversation(body: ConversationCreate, db=Depends(get_db)):
         """,
         (conv_id, title, body.model, now, now),
     )
-    branch_id = str(uuid4())
-    await db.execute(
-        """
-        INSERT INTO branches (id, conv_id, parent_msg_id, title, created_at)
-        VALUES (?, ?, NULL, 'Principal', ?)
-        """,
-        (branch_id, conv_id, now),
-    )
+    await get_or_create_main_branch(db, conv_id)
     await db.commit()
     return ConversationOut(
         id=conv_id,
@@ -123,7 +116,7 @@ async def update_conversation(
         raise HTTPException(404, "Conversation introuvable")
 
     title = body.title if body.title is not None else row["title"]
-    now = _now()
+    now = utc_now_iso()
     await db.execute(
         "UPDATE conversations SET title = ?, updated_at = ? WHERE id = ?",
         (title, now, conv_id),
@@ -141,12 +134,7 @@ async def update_conversation(
 
 @router.get("/{conv_id}/branches", response_model=list[BranchOut])
 async def list_branches(conv_id: str, db=Depends(get_db)):
-    cursor = await db.execute(
-        "SELECT id FROM conversations WHERE id = ?", (conv_id,)
-    )
-    if not await cursor.fetchone():
-        raise HTTPException(404, "Conversation introuvable")
-
+    await require_conversation(db, conv_id)
     tree = await build_conversation_tree(db, conv_id)
     return tree.branches
 
@@ -157,12 +145,7 @@ async def get_conversation_tree(
     active_branch_id: str | None = None,
     db=Depends(get_db),
 ):
-    cursor = await db.execute(
-        "SELECT id FROM conversations WHERE id = ?", (conv_id,)
-    )
-    if not await cursor.fetchone():
-        raise HTTPException(404, "Conversation introuvable")
-
+    await require_conversation(db, conv_id)
     return await build_conversation_tree(db, conv_id, active_branch_id)
 
 
@@ -173,11 +156,7 @@ async def patch_branch(
     body: BranchRename,
     db=Depends(get_db),
 ):
-    cursor = await db.execute(
-        "SELECT id FROM conversations WHERE id = ?", (conv_id,)
-    )
-    if not await cursor.fetchone():
-        raise HTTPException(404, "Conversation introuvable")
+    await require_conversation(db, conv_id)
     try:
         return await rename_branch(db, conv_id, branch_id, body.title)
     except ValueError as e:
@@ -186,11 +165,7 @@ async def patch_branch(
 
 @router.delete("/{conv_id}/branches/{branch_id}", status_code=204)
 async def remove_branch(conv_id: str, branch_id: str, db=Depends(get_db)):
-    cursor = await db.execute(
-        "SELECT id FROM conversations WHERE id = ?", (conv_id,)
-    )
-    if not await cursor.fetchone():
-        raise HTTPException(404, "Conversation introuvable")
+    await require_conversation(db, conv_id)
     try:
         await delete_branch(db, conv_id, branch_id)
     except ValueError as e:
@@ -206,7 +181,7 @@ async def patch_model(conv_id: str, body: ConversationModelPatch, db=Depends(get
     if not row:
         raise HTTPException(404, "Conversation introuvable")
 
-    now = _now()
+    now = utc_now_iso()
     await db.execute(
         "UPDATE conversations SET current_model = ?, updated_at = ? WHERE id = ?",
         (body.model, now, conv_id),

@@ -104,25 +104,16 @@ def build_embedding_query(user_message: str, filenames: list[str]) -> str:
     return "\n".join(parts)
 
 
-def build_retrieval_query(
-    user_message: str,
-    history: list[dict],
-    filenames: list[str],
-) -> str:
-    """Alias legacy : préférer build_embedding_query pour la recherche vectorielle."""
-    return build_embedding_query(user_message, filenames)
-
-
-def _filter_candidates_absolute(
+def _filter_by_max_distance(
     candidates: list[tuple[float, dict]],
-) -> list[dict]:
-    """Seuil absolu uniquement (pas de marge relative au meilleur match)."""
+) -> list[tuple[float, dict]]:
+    """Garde les chunks sous rag_max_distance, dédupliqués par doc/chunk."""
     if not candidates:
         return []
 
     max_dist = settings.rag_max_distance
     seen: set[str] = set()
-    filtered: list[dict] = []
+    filtered: list[tuple[float, dict]] = []
     for dist, item in sorted(candidates, key=lambda x: x[0]):
         if dist > max_dist:
             continue
@@ -130,7 +121,7 @@ def _filter_candidates_absolute(
         if key in seen:
             continue
         seen.add(key)
-        filtered.append(item)
+        filtered.append((dist, item))
 
     if candidates and not filtered:
         best = min(d for d, _ in candidates)
@@ -199,16 +190,6 @@ async def _query_raw(
     return candidates
 
 
-async def search(
-    conv_id: str,
-    query: str,
-    top_k: int | None = None,
-) -> list[dict]:
-    k = top_k or settings.rag_top_k
-    candidates = await _query_raw(conv_id, query, k)
-    return _filter_candidates_absolute(candidates)
-
-
 async def search_multi(
     conv_id: str,
     queries: list[str],
@@ -222,30 +203,25 @@ async def search_multi(
     if not queries:
         return []
 
-    max_dist = settings.rag_max_distance
     merged: dict[str, tuple[float, dict]] = {}
-    per_query_k = k
 
     for qi, query in enumerate(queries, 1):
         if not query.strip():
             continue
-        raw = await _query_raw(conv_id, query, per_query_k)
+        raw = await _query_raw(conv_id, query, k)
         log_candidates(f"query[{qi}] brut", raw)
-        kept = 0
-        for dist, item in raw:
-            if dist > max_dist:
-                continue
-            kept += 1
-            key = f"{item.get('doc_id')}:{item.get('chunk_index')}"
-            if key not in merged or dist < merged[key][0]:
-                merged[key] = (dist, item)
+        filtered = _filter_by_max_distance(raw)
         logger.debug(
             "query[%d] après filtre absolu (≤%.2f): %d/%d gardé(s)",
             qi,
-            max_dist,
-            kept,
+            settings.rag_max_distance,
+            len(filtered),
             len(raw),
         )
+        for dist, item in filtered:
+            key = f"{item.get('doc_id')}:{item.get('chunk_index')}"
+            if key not in merged or dist < merged[key][0]:
+                merged[key] = (dist, item)
 
     union = sorted(merged.values(), key=lambda x: x[0])
     log_candidates("union", union)

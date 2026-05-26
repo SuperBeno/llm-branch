@@ -74,20 +74,12 @@ export const api = {
       body: JSON.stringify({ model }),
     }).then((r) => r.json()),
     
-  listMessages: (convId, branchId) => {
-    const q = branchId ? `?branch_id=${encodeURIComponent(branchId)}` : "";
-    return request(`/conversations/${convId}/messages${q}`).then((r) => r.json());
-  },
-
   getConversationTree: (convId, activeBranchId) => {
     const q = activeBranchId
       ? `?active_branch_id=${encodeURIComponent(activeBranchId)}`
       : "";
     return request(`/conversations/${convId}/tree${q}`).then((r) => r.json());
   },
-
-  listBranches: (convId) =>
-    request(`/conversations/${convId}/branches`).then((r) => r.json()),
 
   forkBranch: (convId, messageId, title) =>
     request(`/conversations/${convId}/messages/${messageId}/fork`, {

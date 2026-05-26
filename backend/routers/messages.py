@@ -1,25 +1,22 @@
 import json
-from datetime import datetime, timezone
+from datetime import datetime
 from uuid import uuid4
 
+import aiosqlite
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 
+from constants import DEFAULT_CONVERSATION_TITLE
 from database import DB_PATH, get_db
-import aiosqlite
 from models.branch import BranchFork, BranchOut
 from models.message import MessageCreate, MessageOut, parse_sources_field
-from services.branch import fork_from_message, get_branch_id, get_or_create_main_branch
+from services.branch import fork_from_message, get_branch_id
 from services.llm_router import stream_completion
 from services.memory import build_context
+from utils.conversation import require_conversation
+from utils.time import utc_now_iso
 
 router = APIRouter(tags=["messages"])
-
-DEFAULT_TITLE = "Nouvelle conversation"
-
-
-def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
 
 
 def _title_from_message(content: str, max_len: int = 50) -> str:
@@ -27,7 +24,7 @@ def _title_from_message(content: str, max_len: int = 50) -> str:
     line = content.strip().split("\n")[0]
     text = " ".join(line.split())
     if not text:
-        return DEFAULT_TITLE
+        return DEFAULT_CONVERSATION_TITLE
     if len(text) <= max_len:
         return text
     return text[: max_len - 1].rstrip() + "…"
@@ -80,11 +77,7 @@ async def fork_message(
     body: BranchFork | None = None,
     db=Depends(get_db),
 ):
-    cursor = await db.execute(
-        "SELECT id FROM conversations WHERE id = ?", (conv_id,)
-    )
-    if not await cursor.fetchone():
-        raise HTTPException(404, "Conversation introuvable")
+    await require_conversation(db, conv_id)
     try:
         return await fork_from_message(
             db, conv_id, msg_id, body.title if body else None
@@ -109,7 +102,7 @@ async def send_message(
     model = conv["current_model"]
     conv_title = conv["title"]
     auto_title: str | None = None
-    if conv_title == DEFAULT_TITLE:
+    if conv_title == DEFAULT_CONVERSATION_TITLE:
         auto_title = _title_from_message(body.content)
     try:
         branch_id = await get_branch_id(
@@ -147,7 +140,7 @@ async def send_message(
     llm_temperature = 0.0 if rag_mode in ("document", "off_document") else None
 
     user_msg_id = str(uuid4())
-    now = _now()
+    now = utc_now_iso()
     await db.execute(
         """
         INSERT INTO messages (id, conv_id, branch_id, parent_id, role, content, model, token_count, created_at)
@@ -177,7 +170,7 @@ async def send_message(
             return
 
         content = "".join(full_content)
-        asst_now = _now()
+        asst_now = utc_now_iso()
         async with aiosqlite.connect(DB_PATH) as save_db:
             save_db.row_factory = aiosqlite.Row
             await save_db.execute("PRAGMA foreign_keys = ON")

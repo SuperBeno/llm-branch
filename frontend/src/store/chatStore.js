@@ -22,15 +22,6 @@ export const useChatStore = create((set, get) => ({
   setTree: (tree) => set({ tree, activeBranchId: tree?.active_branch_id ?? null }),
   setMessages: (messages) => set({ messages }),
   addMessage: (msg) => set((s) => ({ messages: [...s.messages, msg] })),
-  updateLastAssistant: (content, model) =>
-    set((s) => {
-      const msgs = [...s.messages];
-      const last = msgs[msgs.length - 1];
-      if (last?.role === "assistant") {
-        msgs[msgs.length - 1] = { ...last, content, model };
-      }
-      return { messages: msgs };
-    }),
 
   setStreaming: (isStreaming) =>
     set({ isStreaming, streamingContent: isStreaming ? "" : get().streamingContent }),

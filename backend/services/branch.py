@@ -1,9 +1,10 @@
-from datetime import datetime, timezone
+from datetime import datetime
 from uuid import uuid4
 
 import aiosqlite
 
 from models.branch import BranchOut
+from utils.time import utc_now_iso
 from models.message import MessageOut, parse_sources_field
 from models.tree import ConversationTreeOut, ForkPointOut
 
@@ -25,7 +26,7 @@ async def get_or_create_main_branch(
         return row["id"]
 
     branch_id = str(uuid4())
-    now = datetime.now(timezone.utc).isoformat()
+    now = utc_now_iso()
     await db.execute(
         """
         INSERT INTO branches (id, conv_id, parent_msg_id, title, created_at)
@@ -323,7 +324,7 @@ async def fork_from_message(
         raise ValueError("Message introuvable")
 
     branch_id = str(uuid4())
-    now = datetime.now(timezone.utc).isoformat()
+    now = utc_now_iso()
     branch_title = title or "Nouvelle branche"
     await db.execute(
         """

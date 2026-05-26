@@ -2,8 +2,9 @@
 
 Interface de chat IA avec **branches**, mémoire multi-niveaux et support multi-providers (Ollama, OpenAI, Mistral, Anthropic).
 
-**Phase 1** : chat, streaming SSE, switch de modèle.  
-**Phase 2** : bifurcations, historique partagé, onglets en arbre, graphe React Flow, renommer / supprimer des branches.
+**Chat** : streaming SSE, multi-providers (Ollama, OpenAI, Mistral, Anthropic).  
+**Branches** : bifurcations, historique partagé, graphe React Flow, renommer / supprimer.  
+**RAG** : upload de documents, indexation ChromaDB, sources sur les réponses.
 
 ## Prérequis
 
@@ -54,25 +55,23 @@ docker compose up --build
 
 Pour Ollama sur la machine hôte : `OLLAMA_BASE_URL=http://host.docker.internal:11434`
 
-### RAG (phase 4)
+### RAG
 
 1. `docker compose up --build` (lance backend + frontend + ChromaDB)
 2. Dans le chat : 📎 pour uploader un document, puis activer **RAG**
 3. Posez une question — les extraits pertinents sont injectés au LLM ; bouton **Sources** sur la réponse
 
-## Fonctionnalités (phase 2)
+## Fonctionnalités
 
 - **Bifurquer** depuis un message (modale de nom)
-- **Onglets** hiérarchiques avec lignes de liaison
-- **Historique partagé** jusqu’au point de fork (contexte LLM + UI)
-- **Renommer / supprimer** une branche (menu ⋮ sur l’onglet ou modale)
-- **Modale graphe** (⤢) : mind map ou arbre décisionnel (paramètres)
+- **Fil d'Ariane** et **modale graphe** (⤢) : mind map ou arbre décisionnel
+- **Historique partagé** jusqu'au point de fork (contexte LLM + UI)
+- **Renommer / supprimer** une branche
+- **RAG** : PDF/DOCX/TXT/MD, toggle RAG, bouton Sources sur les réponses
 
 ## Structure
 
-**Phase 4 (RAG)** : upload PDF/DOCX/TXT/MD par conversation, indexation ChromaDB, toggle RAG, bouton Sources sur les réponses.
-
-Voir [llm_architecture.md](./llm_architecture.md) pour le plan complet (phase 3 : résumés automatiques).
+Voir [llm_architecture.md](./llm_architecture.md) pour le plan (prochaine étape : résumés automatiques).
 
 ```
 llm-branch/
