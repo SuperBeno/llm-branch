@@ -27,10 +27,10 @@ class Settings(BaseSettings):
     rag_chunk_size: int = 512
     rag_chunk_overlap: int = 50
     rag_top_k: int = 5
-    # Distance cosine Chroma (0 = identique). Au-delà → hors sujet.
+    # Distance cosine Chroma (0 = identique). Au-delà → hors sujet (filtre absolu).
     rag_max_distance: float = 0.50
-    # Garde les chunks proches du meilleur score (ex. 0.12 = +12 % de marge)
-    rag_relative_margin: float = 0.12  # marge relative autour du meilleur match
+    # Meilleur match doit être ≤ cette valeur pour injecter les extraits (sinon hors document).
+    rag_inject_max_best_distance: float = 0.40
     rag_max_upload_bytes: int = 10 * 1024 * 1024
     rag_intro_chars: int = 2000
     rag_min_structure_headings: int = 2

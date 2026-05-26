@@ -1,5 +1,6 @@
 """
 Réécriture de la question utilisateur en plusieurs requêtes de recherche (petit LLM).
+L'historique est utilisé ici uniquement — pas dans les embeddings Chroma.
 """
 from __future__ import annotations
 
@@ -10,7 +11,7 @@ import litellm
 
 from config import settings
 from services.app_settings import get_app_settings
-from services.rag import build_retrieval_query
+from services.rag import build_embedding_query
 from services.rag_log import log_queries, logger, truncate
 
 
@@ -22,13 +23,15 @@ async def rewrite_retrieval_queries(
     any_structured: bool = False,
 ) -> list[str]:
     """
-    Retourne 2–3 requêtes pour Chroma. Fallback sur build_retrieval_query si échec.
+    Retourne des requêtes pour Chroma (sans historique dans les vecteurs).
+    L'historique alimente seulement le LLM de rewrite.
     """
+    focused = build_embedding_query(user_message, filenames)
+
     if not settings.rag_rewrite_enabled:
-        queries = [build_retrieval_query(user_message, history, filenames)]
-        logger.debug("RAG rewrite désactivé, requête enrichie seule")
-        log_queries(queries)
-        return queries
+        logger.debug("RAG rewrite désactivé, requête focalisée seule")
+        log_queries([focused])
+        return [focused]
 
     doc_hint = ", ".join(filenames) if filenames else "document"
     struct_hint = (
@@ -49,8 +52,12 @@ async def rewrite_retrieval_queries(
 Historique récent : {hist}
 Question : {user_message}
 
-Génère exactement {settings.rag_rewrite_query_count} requêtes courtes (mots-clés, synonymes,
-variantes FR/EN, numéros de chapitre SEULEMENT si la question les mentionne).
+Génère exactement {settings.rag_rewrite_query_count} requêtes courtes pour la RECHERCHE VECTORIELLE.
+Règles importantes :
+- Si le fichier / document est en anglais, TOUTES les requêtes doivent être en ANGLAIS
+  (ex. "error handling python", pas "gestion des erreurs").
+- Mots-clés du sujet, synonymes EN, numéro de chapitre seulement si la question le mentionne.
+- Corrige les fautes de frappe évidentes dans les requêtes (ex. Oython → Python).
 Ne invente pas de contenu du document.
 
 Format :
@@ -75,12 +82,12 @@ Format :
         )
         raw = response.choices[0].message.content or ""
         logger.debug("RAG rewrite réponse brute: %s", truncate(raw, 500))
-        queries = _parse_queries_json(raw)
-        if queries:
-            base = build_retrieval_query(user_message, history, filenames)
+        llm_queries = _parse_queries_json(raw)
+        if llm_queries:
             merged: list[str] = []
             seen: set[str] = set()
-            for q in [base, *queries]:
+            # Requêtes LLM d'abord (souvent EN ciblées), puis requête focalisée langue user
+            for q in [*llm_queries, focused]:
                 q = q.strip()
                 if q and q.lower() not in seen:
                     seen.add(q.lower())
@@ -88,13 +95,12 @@ Format :
             result = merged[: settings.rag_rewrite_query_count + 1]
             log_queries(result)
             return result
-        logger.warning("RAG rewrite: JSON invalide ou vide, fallback")
+        logger.warning("RAG rewrite: JSON invalide ou vide, fallback requête focalisée")
     except Exception as e:
-        logger.exception("RAG rewrite échoué (%s), fallback requête enrichie", e)
+        logger.exception("RAG rewrite échoué (%s), fallback requête focalisée", e)
 
-    fallback = [build_retrieval_query(user_message, history, filenames)]
-    log_queries(fallback)
-    return fallback
+    log_queries([focused])
+    return [focused]
 
 
 def _parse_queries_json(raw: str) -> list[str]:

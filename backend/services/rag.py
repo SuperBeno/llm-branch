@@ -95,56 +95,57 @@ async def ingest_document(
     return len(indexed), structure_detected
 
 
+def build_embedding_query(user_message: str, filenames: list[str]) -> str:
+    """Requête pour l'embedding Chroma — sans historique (évite la dilution sémantique)."""
+    parts: list[str] = []
+    if filenames:
+        parts.append("Fichiers uploadés : " + ", ".join(filenames))
+    parts.append("Question : " + user_message)
+    return "\n".join(parts)
+
+
 def build_retrieval_query(
     user_message: str,
     history: list[dict],
     filenames: list[str],
 ) -> str:
-    parts: list[str] = []
-    if filenames:
-        parts.append("Fichiers uploadés : " + ", ".join(filenames))
-    user_turns = [m["content"] for m in history if m.get("role") == "user"][-3:]
-    if user_turns:
-        parts.append("Historique utilisateur : " + " | ".join(user_turns))
-    parts.append("Question actuelle : " + user_message)
-    return "\n".join(parts)
+    """Alias legacy : préférer build_embedding_query pour la recherche vectorielle."""
+    return build_embedding_query(user_message, filenames)
 
 
-def _filter_candidates(
+def _filter_candidates_absolute(
     candidates: list[tuple[float, dict]],
 ) -> list[dict]:
+    """Seuil absolu uniquement (pas de marge relative au meilleur match)."""
     if not candidates:
         return []
 
     max_dist = settings.rag_max_distance
-    best_dist = min(d for d, _ in candidates)
-    if best_dist > max_dist:
-        logger.info(
-            "RAG filtre: meilleur dist=%.4f > seuil=%.4f → 0 source",
-            best_dist,
-            max_dist,
-        )
-        return []
-
-    relative_cap = best_dist * (1.0 + settings.rag_relative_margin)
-    cutoff = min(max_dist, relative_cap)
-    logger.debug(
-        "RAG filtre: best=%.4f cutoff=%.4f (max=%.4f)",
-        best_dist,
-        cutoff,
-        max_dist,
-    )
-
     seen: set[str] = set()
     filtered: list[dict] = []
     for dist, item in sorted(candidates, key=lambda x: x[0]):
-        if dist > cutoff:
+        if dist > max_dist:
             continue
         key = f"{item.get('doc_id')}:{item.get('chunk_index')}"
         if key in seen:
             continue
         seen.add(key)
         filtered.append(item)
+
+    if candidates and not filtered:
+        best = min(d for d, _ in candidates)
+        logger.info(
+            "RAG filtre absolu: tous > %.4f (meilleur=%.4f) → 0 source",
+            max_dist,
+            best,
+        )
+    else:
+        logger.debug(
+            "RAG filtre absolu: seuil=%.4f → %d/%d chunk(s)",
+            max_dist,
+            len(filtered),
+            len(candidates),
+        )
     return filtered
 
 
@@ -189,6 +190,7 @@ async def _query_raw(
                         "filename": meta.get("filename", "document"),
                         "doc_id": meta.get("doc_id"),
                         "chunk_index": meta.get("chunk_index"),
+                        "chunk_role": meta.get("chunk_role"),
                         "section_title": meta.get("section_title") or None,
                         "excerpt": text[:500] if text else "",
                     },
@@ -204,7 +206,7 @@ async def search(
 ) -> list[dict]:
     k = top_k or settings.rag_top_k
     candidates = await _query_raw(conv_id, query, k)
-    return _filter_candidates(candidates)
+    return _filter_candidates_absolute(candidates)
 
 
 async def search_multi(
@@ -212,29 +214,91 @@ async def search_multi(
     queries: list[str],
     top_k: int | None = None,
 ) -> list[dict]:
-    """Fusionne les résultats de plusieurs requêtes (meilleure distance par chunk)."""
+    """
+    Top-k par requête, filtre absolu (dist <= rag_max_distance), puis union.
+    Pas de marge relative : un match intro à 0,37 ne bloque plus le chapitre à 0,46.
+    """
     k = top_k or settings.rag_top_k
     if not queries:
         return []
 
+    max_dist = settings.rag_max_distance
     merged: dict[str, tuple[float, dict]] = {}
-    per_query = max(k, 3)
+    per_query_k = k
 
     for qi, query in enumerate(queries, 1):
         if not query.strip():
             continue
-        raw = await _query_raw(conv_id, query, per_query)
-        log_candidates(f"query[{qi}]", raw)
+        raw = await _query_raw(conv_id, query, per_query_k)
+        log_candidates(f"query[{qi}] brut", raw)
+        kept = 0
         for dist, item in raw:
+            if dist > max_dist:
+                continue
+            kept += 1
             key = f"{item.get('doc_id')}:{item.get('chunk_index')}"
             if key not in merged or dist < merged[key][0]:
                 merged[key] = (dist, item)
+        logger.debug(
+            "query[%d] après filtre absolu (≤%.2f): %d/%d gardé(s)",
+            qi,
+            max_dist,
+            kept,
+            len(raw),
+        )
 
-    candidates = list(merged.values())
-    log_candidates("fusionné", candidates)
-    filtered = _filter_candidates(candidates)[:k]
+    union = sorted(merged.values(), key=lambda x: x[0])
+    log_candidates("union", union)
+    filtered = _select_final_sources(union, k)
     log_sources(filtered)
     return filtered
+
+
+def _source_rank_key(dist: float, item: dict) -> float:
+    """Score de tri (plus bas = meilleur). Pénalise intro / métadonnées éditeur."""
+    score = dist
+    role = item.get("chunk_role") or ""
+    if role == "intro":
+        score += 0.2
+    excerpt = (item.get("excerpt") or "").lower()
+    if "copyright" in excerpt and "packt" in excerpt:
+        score += 0.25
+    if not item.get("section_title") and role not in ("section",):
+        score += 0.08
+    return score
+
+
+def _select_final_sources(
+    union: list[tuple[float, dict]],
+    k: int,
+) -> list[dict]:
+    ranked = sorted(union, key=lambda pair: _source_rank_key(pair[0], pair[1]))
+    out: list[dict] = []
+    for dist, item in ranked[:k]:
+        entry = dict(item)
+        entry["distance"] = round(dist, 4)
+        out.append(entry)
+    return out
+
+
+def is_rag_confident(sources: list[dict]) -> bool:
+    """Meilleur chunk assez proche pour injecter les extraits dans le prompt."""
+    if not sources:
+        return False
+    best = min(s.get("distance", 1.0) for s in sources)
+    if best > settings.rag_inject_max_best_distance:
+        logger.info(
+            "RAG confiance: dist %.4f > %.4f",
+            best,
+            settings.rag_inject_max_best_distance,
+        )
+        return False
+    return True
+
+
+def sources_for_ui(sources: list[dict]) -> list[dict]:
+    """Retire distance des sources renvoyées au client."""
+    return [{k: v for k, v in s.items() if k != "distance"} for s in sources]
 
 
 def delete_document_chunks(conv_id: str, doc_id: str) -> None:
@@ -256,27 +320,38 @@ def delete_conversation_collection(conv_id: str) -> None:
         pass
 
 
+def _not_found_phrase(user_message: str) -> str:
+    msg = user_message.lower()
+    if any(c in user_message for c in "éèêàùçâîôûëï"):
+        return "Je ne trouve pas cette information dans votre document."
+    return "I cannot find this information in your uploaded document."
+
+
 def format_sources_for_prompt(
     sources: list[dict],
     filenames: list[str],
     *,
+    user_message: str = "",
     any_structured: bool = False,
 ) -> str:
     if not sources:
         return ""
     doc_list = ", ".join(filenames) if filenames else "fichiers uploadés"
+    not_found = _not_found_phrase(user_message)
     struct_note = (
-        "Le document contient des sections/chapitres : privilégie les extraits dont le titre correspond à la question."
+        "Le document contient des sections/chapitres : utilise surtout les extraits de chapitre pertinents."
         if any_structured
         else "Le document n'a pas de chapitres clairs : les extraits peuvent provenir de n'importe quelle partie du fichier."
     )
     lines = [
         f"L'utilisateur a uploadé : {doc_list}.",
         struct_note,
-        "Tu DOIS répondre UNIQUEMENT à partir des extraits ci-dessous.",
-        "INTERDIT d'utiliser tes connaissances générales (internet, livres connus, etc.).",
-        "Si la réponse n'est pas dans les extraits, dis : "
-        "\"Je ne trouve pas cette information dans votre document.\"",
+        "Réponds dans la MÊME LANGUE que la question de l'utilisateur.",
+        "Les extraits peuvent être en anglais (ou autre langue que la question) : tu DOIS quand même "
+        "en déduire la réponse et la reformuler dans la langue de l'utilisateur.",
+        "Base ta réponse UNIQUEMENT sur les extraits ci-dessous (pas de connaissances générales hors document).",
+        "Si les extraits contiennent clairement la réponse, tu DOIS la donner — ne dis pas que tu ne trouves pas.",
+        f"Dis « {not_found} » UNIQUEMENT si aucun extrait ne traite du sujet de la question.",
         "",
         "Extraits :",
     ]
@@ -287,12 +362,37 @@ def format_sources_for_prompt(
     return "\n".join(lines)
 
 
-def format_no_match_prompt(filenames: list[str]) -> str:
+def format_no_match_prompt(filenames: list[str], *, user_message: str = "") -> str:
     doc_list = ", ".join(filenames) if filenames else "des documents"
+    not_found = _not_found_phrase(user_message)
     return (
         f"L'utilisateur a uploadé {doc_list} et le RAG est activé, "
         "mais aucun extrait pertinent n'a été trouvé pour cette question. "
-        "Ne réponds PAS depuis tes connaissances générales sur le contenu supposé du fichier. "
-        "Indique clairement que l'information ne figure pas dans le document uploadé "
-        "et suggère de reformuler ou de vérifier que le bon fichier est indexé."
+        "Ne réponds PAS depuis tes connaissances générales. "
+        f"Réponds dans la langue de l'utilisateur avec exactement cette idée : « {not_found} » "
+        "et suggère de reformuler la question."
+    )
+
+
+def format_off_document_prompt(filenames: list[str], *, user_message: str = "") -> str:
+    """Question sans rapport avec le fichier : réponse de connaissance générale."""
+    doc_list = ", ".join(filenames) if filenames else "the uploaded file(s)"
+    in_french = any(c in user_message for c in "éèêàùçâîôûëï")
+    if in_french:
+        return (
+            f"L'utilisateur a indexé : {doc_list}, mais sa question ne concerne PAS ce fichier "
+            "(hors sujet par rapport au contenu indexé). "
+            "Le RAG est activé mais tu dois répondre avec tes connaissances générales, "
+            "dans la même langue que l'utilisateur. "
+            "Commence par une courte phrase du type : « Cette réponse ne provient pas de votre document. » "
+            "Puis réponds normalement à la question (ex. géographie, culture, etc.). "
+            "INTERDIT de répondre « Je ne trouve pas dans votre document » — la question est hors sujet du PDF."
+        )
+    return (
+        f"The user indexed {doc_list}, but their question is NOT about that file "
+        "(off-topic relative to the indexed content). "
+        "RAG is on, but answer from your general knowledge in the user's language. "
+        "Begin with a short note: « This answer is not from your uploaded document. » "
+        "Then answer the question normally. "
+        "Do NOT say you cannot find the information in the document."
     )

@@ -139,8 +139,12 @@ async def send_message(
         parent_id = branch_row["parent_msg_id"] if branch_row else None
 
     # Contexte avant insert : évite de dupliquer le message user dans l'historique LLM
-    context, rag_sources = await build_context(db, conv_id, branch_id, body.content)
+    context, rag_sources, rag_mode = await build_context(
+        db, conv_id, branch_id, body.content
+    )
     sources_json = json.dumps(rag_sources) if rag_sources else None
+    # document = strict + reproductible ; off_document = connaissance générale
+    llm_temperature = 0.0 if rag_mode in ("document", "off_document") else None
 
     user_msg_id = str(uuid4())
     now = _now()
@@ -163,7 +167,8 @@ async def send_message(
     async def event_stream():
         full_content: list[str] = []
         try:
-            async for token in stream_completion(model, context):
+            kwargs = {"temperature": llm_temperature} if llm_temperature is not None else {}
+            async for token in stream_completion(model, context, **kwargs):
                 full_content.append(token)
                 yield f"data: {json.dumps({'type': 'token', 'content': token})}\n\n"
         except Exception as e:

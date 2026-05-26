@@ -84,6 +84,8 @@ async def _migrate(db: aiosqlite.Connection) -> None:
         await db.execute(
             "ALTER TABLE documents ADD COLUMN structure_detected INTEGER NOT NULL DEFAULT 0"
         )
+    if not await _column_exists(db, "documents", "embedding_centroid"):
+        await db.execute("ALTER TABLE documents ADD COLUMN embedding_centroid TEXT")
 
 
 async def init_db() -> None:
