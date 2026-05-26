@@ -6,6 +6,12 @@ from chromadb.config import Settings as ChromaSettings
 from config import settings
 from services.document_index import build_index_chunks
 from services.embeddings import embed_texts
+from services.rag_log import (
+    log_candidates,
+    log_sources,
+    logger,
+    truncate,
+)
 
 _client: chromadb.HttpClient | None = None
 
@@ -69,6 +75,23 @@ async def ingest_document(
         documents=texts,
         metadatas=metadatas,
     )
+    logger.info(
+        "RAG ingest conv=%s file=%s chunks=%d structured=%s",
+        conv_id,
+        filename,
+        len(indexed),
+        structure_detected,
+    )
+    for c in indexed[:3]:
+        logger.debug(
+            "  chunk[%s] role=%s section=%s | %s",
+            c.chunk_index,
+            c.chunk_role,
+            c.section_title or "-",
+            truncate(c.text, 100),
+        )
+    if len(indexed) > 3:
+        logger.debug("  … et %d autre(s) chunk(s)", len(indexed) - 3)
     return len(indexed), structure_detected
 
 
@@ -96,10 +119,21 @@ def _filter_candidates(
     max_dist = settings.rag_max_distance
     best_dist = min(d for d, _ in candidates)
     if best_dist > max_dist:
+        logger.info(
+            "RAG filtre: meilleur dist=%.4f > seuil=%.4f → 0 source",
+            best_dist,
+            max_dist,
+        )
         return []
 
     relative_cap = best_dist * (1.0 + settings.rag_relative_margin)
     cutoff = min(max_dist, relative_cap)
+    logger.debug(
+        "RAG filtre: best=%.4f cutoff=%.4f (max=%.4f)",
+        best_dist,
+        cutoff,
+        max_dist,
+    )
 
     seen: set[str] = set()
     filtered: list[dict] = []
@@ -123,7 +157,8 @@ async def _query_raw(
     name = _collection_name(conv_id)
     try:
         collection = client.get_collection(name)
-    except Exception:
+    except Exception as e:
+        logger.warning("RAG collection absente conv=%s: %s", conv_id, e)
         return []
 
     count = collection.count()
@@ -185,16 +220,21 @@ async def search_multi(
     merged: dict[str, tuple[float, dict]] = {}
     per_query = max(k, 3)
 
-    for query in queries:
+    for qi, query in enumerate(queries, 1):
         if not query.strip():
             continue
-        for dist, item in await _query_raw(conv_id, query, per_query):
+        raw = await _query_raw(conv_id, query, per_query)
+        log_candidates(f"query[{qi}]", raw)
+        for dist, item in raw:
             key = f"{item.get('doc_id')}:{item.get('chunk_index')}"
             if key not in merged or dist < merged[key][0]:
                 merged[key] = (dist, item)
 
     candidates = list(merged.values())
-    return _filter_candidates(candidates)[:k]
+    log_candidates("fusionné", candidates)
+    filtered = _filter_candidates(candidates)[:k]
+    log_sources(filtered)
+    return filtered
 
 
 def delete_document_chunks(conv_id: str, doc_id: str) -> None:

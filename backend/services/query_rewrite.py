@@ -11,6 +11,7 @@ import litellm
 from config import settings
 from services.app_settings import get_app_settings
 from services.rag import build_retrieval_query
+from services.rag_log import log_queries, logger, truncate
 
 
 async def rewrite_retrieval_queries(
@@ -24,7 +25,10 @@ async def rewrite_retrieval_queries(
     Retourne 2–3 requêtes pour Chroma. Fallback sur build_retrieval_query si échec.
     """
     if not settings.rag_rewrite_enabled:
-        return [build_retrieval_query(user_message, history, filenames)]
+        queries = [build_retrieval_query(user_message, history, filenames)]
+        logger.debug("RAG rewrite désactivé, requête enrichie seule")
+        log_queries(queries)
+        return queries
 
     doc_hint = ", ".join(filenames) if filenames else "document"
     struct_hint = (
@@ -52,6 +56,12 @@ Ne invente pas de contenu du document.
 Format :
 {{"queries": ["requête 1", "requête 2", "requête 3"]}}"""
 
+    logger.debug(
+        "RAG rewrite LLM model=%s question=%s",
+        settings.rag_rewrite_model,
+        truncate(user_message, 120),
+    )
+
     get_app_settings().apply_env()
     try:
         response = await litellm.acompletion(
@@ -64,9 +74,9 @@ Format :
             max_tokens=300,
         )
         raw = response.choices[0].message.content or ""
+        logger.debug("RAG rewrite réponse brute: %s", truncate(raw, 500))
         queries = _parse_queries_json(raw)
         if queries:
-            # Toujours inclure la requête enrichie classique
             base = build_retrieval_query(user_message, history, filenames)
             merged: list[str] = []
             seen: set[str] = set()
@@ -75,11 +85,16 @@ Format :
                 if q and q.lower() not in seen:
                     seen.add(q.lower())
                     merged.append(q)
-            return merged[: settings.rag_rewrite_query_count + 1]
-    except Exception:
-        pass
+            result = merged[: settings.rag_rewrite_query_count + 1]
+            log_queries(result)
+            return result
+        logger.warning("RAG rewrite: JSON invalide ou vide, fallback")
+    except Exception as e:
+        logger.exception("RAG rewrite échoué (%s), fallback requête enrichie", e)
 
-    return [build_retrieval_query(user_message, history, filenames)]
+    fallback = [build_retrieval_query(user_message, history, filenames)]
+    log_queries(fallback)
+    return fallback
 
 
 def _parse_queries_json(raw: str) -> list[str]:

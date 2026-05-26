@@ -5,6 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from config import settings
 from database import init_db
+from logging_config import setup_logging
 from routers import conversations, documents, messages, models
 from routers.settings import router as settings_router
 from services.app_settings import get_app_settings
@@ -12,6 +13,7 @@ from services.app_settings import get_app_settings
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    setup_logging()
     await init_db()
     get_app_settings()
     yield

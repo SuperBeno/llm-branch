@@ -8,6 +8,7 @@ from services.rag import (
     format_sources_for_prompt,
     search_multi,
 )
+from services.rag_log import log_llm_context, log_system_prompt, logger, truncate
 
 
 async def _get_document_filenames(
@@ -92,6 +93,13 @@ async def build_context(
     if await _is_rag_enabled(db, conv_id):
         filenames = await _get_document_filenames(db, conv_id)
         if filenames:
+            logger.info(
+                "RAG actif conv=%s branch=%s files=%s question=%s",
+                conv_id,
+                branch_id,
+                filenames,
+                truncate(user_message, 100),
+            )
             any_structured = await _any_document_structured(db, conv_id)
             queries = await rewrite_retrieval_queries(
                 user_message,
@@ -101,21 +109,16 @@ async def build_context(
             )
             sources = await search_multi(conv_id, queries)
             if sources:
-                messages.append(
-                    {
-                        "role": "system",
-                        "content": format_sources_for_prompt(
-                            sources, filenames, any_structured=any_structured
-                        ),
-                    }
+                sys_content = format_sources_for_prompt(
+                    sources, filenames, any_structured=any_structured
                 )
+                log_system_prompt(sys_content, kind="sources")
+                messages.append({"role": "system", "content": sys_content})
             else:
-                messages.append(
-                    {
-                        "role": "system",
-                        "content": format_no_match_prompt(filenames),
-                    }
-                )
+                sys_content = format_no_match_prompt(filenames)
+                log_system_prompt(sys_content, kind="no_match")
+                messages.append({"role": "system", "content": sys_content})
 
     messages.append({"role": "user", "content": user_message})
+    log_llm_context(messages)
     return messages, sources

@@ -39,6 +39,9 @@ class Settings(BaseSettings):
     rag_rewrite_model: str = "ollama/llama3.2"
     rag_rewrite_query_count: int = 3
 
+    log_level: str = "INFO"
+    rag_log_verbose: bool = False
+
     max_context_window: int = 10
     summary_threshold_tokens: int = 4000
 
