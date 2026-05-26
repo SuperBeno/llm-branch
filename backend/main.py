@@ -5,7 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from config import settings
 from database import init_db
-from routers import conversations, messages, models
+from routers import conversations, documents, messages, models
 from routers.settings import router as settings_router
 from services.app_settings import get_app_settings
 
@@ -35,6 +35,7 @@ app.add_middleware(
 app.include_router(models.router)
 app.include_router(conversations.router)
 app.include_router(messages.router)
+app.include_router(documents.router)
 app.include_router(settings_router)
 
 

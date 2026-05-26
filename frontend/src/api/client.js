@@ -37,6 +37,37 @@ export const api = {
   deleteConversation: (id) =>
     request(`/conversations/${id}`, { method: "DELETE" }),
 
+  listDocuments: (convId) =>
+    request(`/conversations/${convId}/documents`).then((r) => r.json()),
+
+  uploadDocument: (convId, file) => {
+    const form = new FormData();
+    form.append("file", file);
+    return fetch(`${BASE}/conversations/${convId}/documents`, {
+      method: "POST",
+      body: form,
+    }).then(async (res) => {
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({ detail: res.statusText }));
+        throw new Error(
+          typeof err.detail === "string"
+            ? err.detail
+            : JSON.stringify(err.detail) || `HTTP ${res.status}`
+        );
+      }
+      return res.json();
+    });
+  },
+
+  deleteDocument: (convId, docId) =>
+    request(`/conversations/${convId}/documents/${docId}`, { method: "DELETE" }),
+
+  toggleRag: (convId, enabled) =>
+    request(`/conversations/${convId}/rag`, {
+      method: "PATCH",
+      body: JSON.stringify({ enabled }),
+    }).then((r) => r.json()),
+
   patchModel: (convId, model) =>
     request(`/conversations/${convId}/model`, {
       method: "PATCH",

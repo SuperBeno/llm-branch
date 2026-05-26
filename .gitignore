@@ -28,5 +28,6 @@ backend/chroma_db/
 .DS_Store
 Thumbs.db
 
-# MD
+# MD (docs locaux de planification, non versionnés)
 llm_architecture.md
+rag-implementation.md

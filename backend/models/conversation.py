@@ -20,6 +20,7 @@ class ConversationOut(BaseModel):
     id: str
     title: str | None
     current_model: str
+    rag_enabled: bool = False
     created_at: datetime
     updated_at: datetime
 

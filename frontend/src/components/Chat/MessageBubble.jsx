@@ -4,6 +4,9 @@ function formatModel(model) {
   return parts[parts.length - 1];
 }
 
+import { useRef, useState } from "react";
+import SourcesPopup from "./SourcesPopup";
+
 function isRealMessageId(id) {
   return id && !String(id).startsWith("temp-");
 }
@@ -20,9 +23,12 @@ export default function MessageBubble({
   onSwitchBranch,
   forkDisabled = false,
 }) {
+  const [sourcesOpen, setSourcesOpen] = useState(false);
+  const sourcesBtnRef = useRef(null);
   const isUser = message.role === "user";
   const modelLabel = formatModel(message.model);
   const canFork = isRealMessageId(message.id) && !forkDisabled && onForkRequest;
+  const hasSources = !isUser && message.sources?.length > 0;
 
   const handleFork = () => {
     if (!canFork) return;
@@ -70,11 +76,32 @@ export default function MessageBubble({
               Contexte partagé de {sharedContextBranchName}
             </span>
           )}
-          {!isUser && modelLabel && (
-            <span className="mb-1.5 inline-block rounded-md bg-[var(--color-surface-overlay)] px-2 py-0.5 font-mono text-[10px] text-[var(--color-text-muted)]">
-              {modelLabel}
-            </span>
-          )}
+          <div className="mb-1.5 flex flex-wrap items-center gap-2">
+            {!isUser && modelLabel && (
+              <span className="inline-block rounded-md bg-[var(--color-surface-overlay)] px-2 py-0.5 font-mono text-[10px] text-[var(--color-text-muted)]">
+                {modelLabel}
+              </span>
+            )}
+            {hasSources && (
+              <div className="relative">
+                <button
+                  ref={sourcesBtnRef}
+                  type="button"
+                  onClick={() => setSourcesOpen((o) => !o)}
+                  className="rounded-md border border-[var(--color-border)] bg-[var(--color-surface-overlay)] px-2 py-0.5 text-[10px] font-medium text-[var(--color-accent)] transition hover:border-[var(--color-accent)]"
+                >
+                  Sources ({message.sources.length})
+                </button>
+                {sourcesOpen && (
+                  <SourcesPopup
+                    sources={message.sources}
+                    anchorRef={sourcesBtnRef}
+                    onClose={() => setSourcesOpen(false)}
+                  />
+                )}
+              </div>
+            )}
+          </div>
           <p className="whitespace-pre-wrap text-[15px] leading-relaxed">
             {message.content}
             {isStreaming && (

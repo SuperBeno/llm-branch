@@ -4,6 +4,7 @@ import { useSettingsStore } from "../store/settingsStore";
 
 const EMPTY_FORM = {
   ollama_base_url: "http://localhost:11434",
+  embedding_model: "ollama/nomic-embed-text",
   max_context_window: 10,
   summary_threshold_tokens: 4000,
   openai_api_key: "",
@@ -31,6 +32,7 @@ export function useAppSettings() {
       setConfigLoaded(true);
       setForm({
         ollama_base_url: data.ollama_base_url,
+        embedding_model: data.embedding_model || "ollama/nomic-embed-text",
         max_context_window: data.max_context_window,
         summary_threshold_tokens: data.summary_threshold_tokens,
         openai_api_key: "",
@@ -63,6 +65,7 @@ export function useAppSettings() {
     try {
       const patch = {
         ollama_base_url: form.ollama_base_url,
+        embedding_model: form.embedding_model,
         max_context_window: Number(form.max_context_window),
         summary_threshold_tokens: Number(form.summary_threshold_tokens),
       };

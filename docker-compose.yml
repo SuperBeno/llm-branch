@@ -23,6 +23,11 @@ services:
       timeout: 3s
       retries: 15
       start_period: 40s
+    environment:
+      CHROMA_HOST: chromadb
+      CHROMA_PORT: "8000"
+    depends_on:
+      - chromadb
     extra_hosts:
       - "host.docker.internal:host-gateway"
 
@@ -41,14 +46,13 @@ services:
       backend:
         condition: service_healthy
 
-  # ChromaDB — activé en phase 4 (RAG)
-  # chromadb:
-  #   image: chromadb/chroma:latest
-  #   ports:
-  #     - "8001:8000"
-  #   volumes:
-  #     - chroma_data:/chroma/chroma
+  chromadb:
+    image: chromadb/chroma:latest
+    ports:
+      - "8001:8000"
+    volumes:
+      - chroma_data:/chroma/chroma
 
 volumes:
   backend-data:
-  # chroma_data:
+  chroma_data:

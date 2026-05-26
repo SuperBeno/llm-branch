@@ -19,6 +19,7 @@ from services.branch import (
     delete_branch,
     rename_branch,
 )
+from services.rag import delete_conversation_collection
 
 router = APIRouter(prefix="/conversations", tags=["conversations"])
 
@@ -52,6 +53,7 @@ async def create_conversation(body: ConversationCreate, db=Depends(get_db)):
         id=conv_id,
         title=title,
         current_model=body.model,
+        rag_enabled=False,
         created_at=datetime.fromisoformat(now),
         updated_at=datetime.fromisoformat(now),
     )
@@ -61,7 +63,7 @@ async def create_conversation(body: ConversationCreate, db=Depends(get_db)):
 async def list_conversations(db=Depends(get_db)):
     cursor = await db.execute(
         """
-        SELECT id, title, current_model, created_at, updated_at
+        SELECT id, title, current_model, rag_enabled, created_at, updated_at
         FROM conversations ORDER BY updated_at DESC
         """
     )
@@ -71,6 +73,7 @@ async def list_conversations(db=Depends(get_db)):
             id=r["id"],
             title=r["title"],
             current_model=r["current_model"],
+            rag_enabled=bool(r["rag_enabled"]),
             created_at=datetime.fromisoformat(r["created_at"]),
             updated_at=datetime.fromisoformat(r["updated_at"]),
         )
@@ -100,6 +103,7 @@ async def get_conversation(conv_id: str, db=Depends(get_db)):
         id=row["id"],
         title=row["title"],
         current_model=row["current_model"],
+        rag_enabled=bool(row["rag_enabled"]),
         created_at=datetime.fromisoformat(row["created_at"]),
         updated_at=datetime.fromisoformat(row["updated_at"]),
         branch_count=branch_count,
@@ -129,6 +133,7 @@ async def update_conversation(
         id=conv_id,
         title=title,
         current_model=row["current_model"],
+        rag_enabled=bool(row["rag_enabled"]),
         created_at=datetime.fromisoformat(row["created_at"]),
         updated_at=datetime.fromisoformat(now),
     )
@@ -211,6 +216,7 @@ async def patch_model(conv_id: str, body: ConversationModelPatch, db=Depends(get
         id=conv_id,
         title=row["title"],
         current_model=body.model,
+        rag_enabled=bool(row["rag_enabled"]),
         created_at=datetime.fromisoformat(row["created_at"]),
         updated_at=datetime.fromisoformat(now),
     )
@@ -226,5 +232,7 @@ async def delete_conversation(conv_id: str, db=Depends(get_db)):
     await db.execute("DELETE FROM messages WHERE conv_id = ?", (conv_id,))
     await db.execute("DELETE FROM branches WHERE conv_id = ?", (conv_id,))
     await db.execute("DELETE FROM summaries WHERE conv_id = ?", (conv_id,))
+    await db.execute("DELETE FROM documents WHERE conv_id = ?", (conv_id,))
     await db.execute("DELETE FROM conversations WHERE id = ?", (conv_id,))
     await db.commit()
+    delete_conversation_collection(conv_id)

@@ -13,6 +13,7 @@ PERSISTED_KEYS = (
     "anthropic_api_key",
     "mistral_api_key",
     "ollama_base_url",
+    "embedding_model",
     "max_context_window",
     "summary_threshold_tokens",
 )
@@ -24,6 +25,7 @@ class RuntimeSettings:
     anthropic_api_key: str = ""
     mistral_api_key: str = ""
     ollama_base_url: str = "http://localhost:11434"
+    embedding_model: str = "ollama/nomic-embed-text"
     max_context_window: int = 10
     summary_threshold_tokens: int = 4000
 
@@ -44,6 +46,7 @@ class AppSettingsManager:
             anthropic_api_key=overrides.get("anthropic_api_key", base.anthropic_api_key) or "",
             mistral_api_key=overrides.get("mistral_api_key", base.mistral_api_key) or "",
             ollama_base_url=overrides.get("ollama_base_url", base.ollama_base_url),
+            embedding_model=overrides.get("embedding_model", base.embedding_model),
             max_context_window=int(
                 overrides.get("max_context_window", base.max_context_window)
             ),
@@ -60,6 +63,7 @@ class AppSettingsManager:
         r = self._runtime
         return {
             "ollama_base_url": r.ollama_base_url,
+            "embedding_model": r.embedding_model,
             "max_context_window": r.max_context_window,
             "summary_threshold_tokens": r.summary_threshold_tokens,
             "openai_api_key_set": bool(r.openai_api_key),
@@ -74,6 +78,9 @@ class AppSettingsManager:
         if patch.get("ollama_base_url") is not None:
             r.ollama_base_url = patch["ollama_base_url"]
             data["ollama_base_url"] = r.ollama_base_url
+        if patch.get("embedding_model") is not None:
+            r.embedding_model = patch["embedding_model"]
+            data["embedding_model"] = r.embedding_model
         if patch.get("max_context_window") is not None:
             r.max_context_window = patch["max_context_window"]
             data["max_context_window"] = r.max_context_window

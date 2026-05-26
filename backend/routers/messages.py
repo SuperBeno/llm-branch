@@ -8,7 +8,7 @@ from fastapi.responses import StreamingResponse
 from database import DB_PATH, get_db
 import aiosqlite
 from models.branch import BranchFork, BranchOut
-from models.message import MessageCreate, MessageOut
+from models.message import MessageCreate, MessageOut, parse_sources_field
 from services.branch import fork_from_message, get_branch_id, get_or_create_main_branch
 from services.llm_router import stream_completion
 from services.memory import build_context
@@ -62,6 +62,7 @@ async def list_messages(
             content=r["content"],
             model=r["model"],
             token_count=r["token_count"],
+            sources=parse_sources_field(r["sources"]),
             created_at=datetime.fromisoformat(r["created_at"]),
         )
         for r in rows
@@ -138,7 +139,8 @@ async def send_message(
         parent_id = branch_row["parent_msg_id"] if branch_row else None
 
     # Contexte avant insert : évite de dupliquer le message user dans l'historique LLM
-    context = await build_context(db, conv_id, branch_id, body.content)
+    context, rag_sources = await build_context(db, conv_id, branch_id, body.content)
+    sources_json = json.dumps(rag_sources) if rag_sources else None
 
     user_msg_id = str(uuid4())
     now = _now()
@@ -176,10 +178,19 @@ async def send_message(
             await save_db.execute("PRAGMA foreign_keys = ON")
             await save_db.execute(
                 """
-                INSERT INTO messages (id, conv_id, branch_id, parent_id, role, content, model, token_count, created_at)
-                VALUES (?, ?, ?, ?, 'assistant', ?, ?, NULL, ?)
+                INSERT INTO messages (id, conv_id, branch_id, parent_id, role, content, model, token_count, sources, created_at)
+                VALUES (?, ?, ?, ?, 'assistant', ?, ?, NULL, ?, ?)
                 """,
-                (assistant_id, conv_id, branch_id, user_msg_id, content, model, asst_now),
+                (
+                    assistant_id,
+                    conv_id,
+                    branch_id,
+                    user_msg_id,
+                    content,
+                    model,
+                    sources_json,
+                    asst_now,
+                ),
             )
             await save_db.execute(
                 "UPDATE conversations SET updated_at = ? WHERE id = ?",
@@ -187,7 +198,15 @@ async def send_message(
             )
             await save_db.commit()
 
-        yield f"data: {json.dumps({'type': 'done', 'message_id': assistant_id, 'user_message_id': user_msg_id, 'title': conv_title})}\n\n"
+        done_payload = {
+            "type": "done",
+            "message_id": assistant_id,
+            "user_message_id": user_msg_id,
+            "title": conv_title,
+        }
+        if rag_sources:
+            done_payload["sources"] = rag_sources
+        yield f"data: {json.dumps(done_payload)}\n\n"
 
     return StreamingResponse(
         event_stream(),

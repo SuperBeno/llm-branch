@@ -4,7 +4,7 @@ from uuid import uuid4
 import aiosqlite
 
 from models.branch import BranchOut
-from models.message import MessageOut
+from models.message import MessageOut, parse_sources_field
 from models.tree import ConversationTreeOut, ForkPointOut
 
 
@@ -83,6 +83,7 @@ def _row_to_message(row: aiosqlite.Row) -> MessageOut:
         content=row["content"],
         model=row["model"],
         token_count=row["token_count"],
+        sources=parse_sources_field(row["sources"]),
         created_at=datetime.fromisoformat(row["created_at"]),
     )
 

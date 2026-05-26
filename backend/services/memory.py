@@ -2,6 +2,23 @@ import aiosqlite
 
 from services.app_settings import get_app_settings
 from services.branch import get_active_path_ids
+from services.rag import (
+    build_retrieval_query,
+    format_no_match_prompt,
+    format_sources_for_prompt,
+    search,
+)
+
+
+async def _get_document_filenames(
+    db: aiosqlite.Connection, conv_id: str
+) -> list[str]:
+    cursor = await db.execute(
+        "SELECT filename FROM documents WHERE conv_id = ? ORDER BY created_at",
+        (conv_id,),
+    )
+    rows = await cursor.fetchall()
+    return [r["filename"] for r in rows]
 
 
 async def get_branch_history_messages(
@@ -48,14 +65,46 @@ async def get_last_n_messages(
     return await get_branch_history_messages(db, conv_id, branch_id, n)
 
 
+async def _is_rag_enabled(db: aiosqlite.Connection, conv_id: str) -> bool:
+    cursor = await db.execute(
+        "SELECT rag_enabled FROM conversations WHERE id = ?", (conv_id,)
+    )
+    row = await cursor.fetchone()
+    return bool(row and row["rag_enabled"])
+
+
 async def build_context(
     db: aiosqlite.Connection,
     conv_id: str,
     branch_id: str,
     user_message: str,
-) -> list[dict]:
-    """Sliding window on full branch thread. Summaries/RAG come in later phases."""
+) -> tuple[list[dict], list[dict]]:
+    """Fenêtre glissante + RAG optionnel (si activé sur la conversation)."""
     recent = await get_branch_history_messages(db, conv_id, branch_id)
-    messages = list(recent)
+    messages: list[dict] = list(recent)
+    sources: list[dict] = []
+
+    if await _is_rag_enabled(db, conv_id):
+        filenames = await _get_document_filenames(db, conv_id)
+        if filenames:
+            retrieval_query = build_retrieval_query(
+                user_message, recent, filenames
+            )
+            sources = await search(conv_id, retrieval_query)
+            if sources:
+                messages.append(
+                    {
+                        "role": "system",
+                        "content": format_sources_for_prompt(sources, filenames),
+                    }
+                )
+            else:
+                messages.append(
+                    {
+                        "role": "system",
+                        "content": format_no_match_prompt(filenames),
+                    }
+                )
+
     messages.append({"role": "user", "content": user_message})
-    return messages
+    return messages, sources

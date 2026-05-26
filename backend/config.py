@@ -20,7 +20,18 @@ class Settings(BaseSettings):
     ollama_base_url: str = "http://localhost:11434"
 
     database_url: str = "sqlite+aiosqlite:///./chat.db"
-    chroma_path: str = "./chroma_db"
+    chroma_host: str = "localhost"
+    chroma_port: int = 8001
+
+    embedding_model: str = "ollama/nomic-embed-text"
+    rag_chunk_size: int = 512
+    rag_chunk_overlap: int = 50
+    rag_top_k: int = 5
+    # Distance cosine Chroma (0 = identique). Au-delà → hors sujet.
+    rag_max_distance: float = 0.50
+    # Garde les chunks proches du meilleur score (ex. 0.12 = +12 % de marge)
+    rag_relative_margin: float = 0.12  # marge relative autour du meilleur match
+    rag_max_upload_bytes: int = 10 * 1024 * 1024
 
     max_context_window: int = 10
     summary_threshold_tokens: int = 4000

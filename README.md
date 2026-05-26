@@ -50,8 +50,15 @@ docker compose up --build
 
 - Frontend : [http://localhost:5173](http://localhost:5173)
 - Backend : [http://localhost:8000](http://localhost:8000)
+- ChromaDB : [http://localhost:8001](http://localhost:8001)
 
 Pour Ollama sur la machine hôte : `OLLAMA_BASE_URL=http://host.docker.internal:11434`
+
+### RAG (phase 4)
+
+1. `docker compose up --build` (lance backend + frontend + ChromaDB)
+2. Dans le chat : 📎 pour uploader un document, puis activer **RAG**
+3. Posez une question — les extraits pertinents sont injectés au LLM ; bouton **Sources** sur la réponse
 
 ## Fonctionnalités (phase 2)
 
@@ -63,7 +70,9 @@ Pour Ollama sur la machine hôte : `OLLAMA_BASE_URL=http://host.docker.internal:
 
 ## Structure
 
-Voir [llm_architecture.md](./llm_architecture.md) pour le plan complet (phase 3 : mémoire, phase 4 : RAG).
+**Phase 4 (RAG)** : upload PDF/DOCX/TXT/MD par conversation, indexation ChromaDB, toggle RAG, bouton Sources sur les réponses.
+
+Voir [llm_architecture.md](./llm_architecture.md) pour le plan complet (phase 3 : résumés automatiques).
 
 ```
 llm-branch/

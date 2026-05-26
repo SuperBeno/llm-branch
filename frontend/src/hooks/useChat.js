@@ -79,8 +79,28 @@ export function useChat() {
             appendStreamToken(token);
           },
           onDone: async (data) => {
+            if (data?.sources?.length) {
+              const msgs = [...useChatStore.getState().messages];
+              const last = msgs[msgs.length - 1];
+              if (last?.role === "assistant") {
+                msgs[msgs.length - 1] = { ...last, sources: data.sources };
+                setMessages(msgs);
+              }
+            }
             const t = await refreshTree();
-            if (t) setMessages(getActiveThreadMessages(t));
+            if (t) {
+              const thread = getActiveThreadMessages(t);
+              if (data?.sources?.length) {
+                const lastIdx = thread.length - 1;
+                if (lastIdx >= 0 && thread[lastIdx].role === "assistant") {
+                  thread[lastIdx] = {
+                    ...thread[lastIdx],
+                    sources: data.sources,
+                  };
+                }
+              }
+              setMessages(thread);
+            }
             if (data?.title) {
               updateConversationInList({
                 id: activeConvId,
