@@ -1,10 +1,12 @@
 # LLM Branch
 
+> **WIP** — Projet en cours de développement ; certaines fonctionnalités peuvent évoluer ou être incomplètes. Amélioration prochaine du RAG.
+
 Interface de chat IA avec **branches**, mémoire multi-niveaux et support multi-providers (Ollama, OpenAI, Mistral, Anthropic).
 
 **Chat** : streaming SSE, multi-providers (Ollama, OpenAI, Mistral, Anthropic).  
 **Branches** : bifurcations, historique partagé, graphe React Flow, renommer / supprimer.  
-**RAG** : upload de documents, indexation ChromaDB, sources sur les réponses.
+**RAG** : upload de documents, indexation ChromaDB, sources sur les réponses (voir [améliorations RAG](#rag--améliorations-prévues) ci-dessous).
 
 ## Prérequis
 
@@ -61,6 +63,13 @@ Pour Ollama sur la machine hôte : `OLLAMA_BASE_URL=http://host.docker.internal:
 2. Dans le chat : 📎 pour uploader un document, puis activer **RAG**
 3. Posez une question — les extraits pertinents sont injectés au LLM ; bouton **Sources** sur la réponse
 
+### RAG — améliorations prévues
+
+Le RAG fonctionne mais reste à **affiner** :
+
+- **Chunks** : améliorer la découpe (taille, chevauchement, respect des paragraphes / sections).
+- **Contexte autour des chunks** : tester de conserver **N messages avant** et **N messages après** chaque extrait indexé, pour mieux ancrer le sens des passages récupérés dans la conversation.
+
 ## Fonctionnalités
 
 - **Bifurquer** depuis un message (modale de nom)
@@ -69,17 +78,6 @@ Pour Ollama sur la machine hôte : `OLLAMA_BASE_URL=http://host.docker.internal:
 - **Renommer / supprimer** une branche
 - **RAG** : PDF/DOCX/TXT/MD, toggle RAG, bouton Sources sur les réponses
 
-## Structure
-
-Voir [llm_architecture.md](./llm_architecture.md) pour le plan (prochaine étape : résumés automatiques).
-
-```
-llm-branch/
-├── backend/          # FastAPI + SQLite + LiteLLM
-├── frontend/         # React (Vite) + Zustand + React Flow
-├── docker-compose.yml
-└── llm_architecture.md
-```
 
 ## API principale
 
@@ -93,7 +91,3 @@ llm-branch/
 | POST | `/conversations/{id}/messages/{msg_id}/fork` | Créer une branche |
 | PATCH | `/conversations/{id}/branches/{branch_id}` | Renommer |
 | DELETE | `/conversations/{id}/branches/{branch_id}` | Supprimer (+ sous-branches) |
-
-## Variables d'environnement
-
-Copiez `.env.example` vers `.env` à la racine du projet.

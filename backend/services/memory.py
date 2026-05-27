@@ -2,16 +2,19 @@ import aiosqlite
 
 from services.app_settings import get_app_settings
 from services.branch import get_active_path_ids
-from services.query_rewrite import rewrite_retrieval_queries
 from services.rag import (
     format_no_match_prompt,
     format_off_document_prompt,
     format_sources_for_prompt,
     is_rag_confident,
+    log_llm_context,
+    log_system_prompt,
+    logger,
+    rewrite_retrieval_queries,
     search_multi,
     sources_for_ui,
+    truncate,
 )
-from services.rag_log import log_llm_context, log_system_prompt, logger, truncate
 
 # none | document | off_document | no_match
 RagMode = str

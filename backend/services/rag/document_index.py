@@ -7,7 +7,8 @@ import re
 from dataclasses import dataclass
 
 from config import settings
-from services.chunking import split_text
+
+from .chunking import split_text
 
 
 @dataclass

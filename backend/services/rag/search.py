@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 from config import settings
-from services.embeddings import embed_texts
-from services.rag_log import log_candidates, log_sources, logger
+from .embeddings import embed_texts
+from .log import log_candidates, log_sources, logger
 
 from .client import collection_name, get_chroma_client
 

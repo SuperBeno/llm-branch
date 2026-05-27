@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from services.document_index import build_index_chunks
-from services.embeddings import embed_texts
-from services.rag_log import logger, truncate
+from .document_index import build_index_chunks
+from .embeddings import embed_texts
+from .log import logger, truncate
 
 from .client import collection_name, get_chroma_client, get_or_create_collection
 

@@ -11,8 +11,9 @@ import litellm
 
 from config import settings
 from services.app_settings import get_app_settings
-from services.rag import build_embedding_query
-from services.rag_log import log_queries, logger, truncate
+
+from .log import log_queries, logger, truncate
+from .search import build_embedding_query
 
 
 async def rewrite_retrieval_queries(
@@ -86,7 +87,6 @@ Format :
         if llm_queries:
             merged: list[str] = []
             seen: set[str] = set()
-            # Requêtes LLM d'abord (souvent EN ciblées), puis requête focalisée langue user
             for q in [*llm_queries, focused]:
                 q = q.strip()
                 if q and q.lower() not in seen:

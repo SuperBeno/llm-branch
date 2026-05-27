@@ -6,8 +6,12 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from config import settings
 from database import get_db
 from models.document import DocumentOut, RagToggle
-from services.rag import delete_document_chunks, ingest_document
-from services.text_extract import allowed_filename, extract_text
+from services.rag import (
+    allowed_filename,
+    delete_document_chunks,
+    extract_text,
+    ingest_document,
+)
 from utils.conversation import require_conversation
 from utils.time import utc_now_iso
 
