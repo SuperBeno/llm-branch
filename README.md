@@ -8,6 +8,15 @@ Interface de chat IA avec **branches**, mémoire multi-niveaux et support multi-
 **Branches** : bifurcations, historique partagé, graphe React Flow, renommer / supprimer.  
 **RAG** : upload de documents, indexation ChromaDB, sources sur les réponses (voir [améliorations RAG](#rag--améliorations-prévues) ci-dessous).
 
+## Stack / Technologies
+
+- **Frontend** : React + Vite, UI de graphe avec React Flow (visualisation des branches).
+- **Backend** : Python + FastAPI, serveur ASGI avec Uvicorn, streaming via SSE.
+- **Stockage** : SQLite (conversations/messages) + fichiers locaux (uploads).
+- **RAG / Vector DB** : ChromaDB pour l’indexation et la recherche vectorielle.
+- **LLM Providers** : Ollama (local), OpenAI, Mistral, Anthropic (liteLLM).
+- **Dev & déploiement** : Docker Compose (frontend + backend + ChromaDB).
+
 ## Prérequis
 
 - Python 3.11+
